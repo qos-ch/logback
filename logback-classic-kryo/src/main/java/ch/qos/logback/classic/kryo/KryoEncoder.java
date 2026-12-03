@@ -54,6 +54,7 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
 
     @Override
     public void start() {
+        ClassicKryoVersionUtil.checkVersions(getContext());
         // Vanilla streams are unframed and always carry version 0
         if (serializerType == SerializerType.Vanilla && streamVersion != STREAM_VERSION_0) {
             // the default stream version applies to Custom; warn only about an explicit setting

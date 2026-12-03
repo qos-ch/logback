@@ -107,13 +107,21 @@ public class VersionUtil {
 
         if (dependerVersion.equals(NA) || !dependerVersion.equals(dependencyVersion)) {
             addFoundVersionStatus(context, dependencyName, dependencyVersion);
-            String discrepancyMsg = String.format("Versions of %s and %s are different or unknown.", dependencyName, dependerVersion);
+            String discrepancyMsg = String.format("Versions of %s and %s are different or unknown.", dependerName, dependencyName);
             context.getStatusManager().add(new WarnStatus(discrepancyMsg, context));
         }
     }
 
 
-    protected static void addFoundVersionStatus(Context context, String name, String version) {
+    /**
+     * Adds a status message to the context's status manager indicating the found version of a module.
+     *
+     * @param context the logging context
+     * @param name the name of the module
+     * @param version the version of the module, can be null
+     * @since (public since 1.6.9)
+     */
+    public static void addFoundVersionStatus(Context context, String name, String version) {
         String foundDependent = String.format("Found %s version %s", name, nonNull(version));
         context.getStatusManager().add(new InfoStatus(foundDependent, context));
     }

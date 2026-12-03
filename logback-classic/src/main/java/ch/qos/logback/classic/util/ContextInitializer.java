@@ -29,6 +29,7 @@ import ch.qos.logback.core.util.VersionUtil;
 import java.util.Comparator;
 import java.util.List;
 
+
 // contributors
 // Ted Graham, Matt Fowles, see also http://jira.qos.ch/browse/LBCORE-32
 
@@ -38,6 +39,10 @@ import java.util.List;
  * @author Ceki Gulcu
  */
 public class ContextInitializer {
+
+    private final static String LOGBACK_CLASSIC_MODULE_NAME = "logback-classic";
+    private final static String LOGBACK_CORE_MODULE_NAME = "logback-core";
+
 
     /**
      * @deprecated Please use ClassicConstants.AUTOCONFIG_FILE instead
@@ -129,12 +134,23 @@ public class ContextInitializer {
         try {
             String coreVersion = CoreVersionUtil.getCoreVersionBySelfDeclaredProperties();
             String classicVersion = ClassicVersionUtil.getVersionBySelfDeclaredProperties();
-            VersionUtil.checkForVersionEquality(loggerContext, coreVersion, classicVersion, "logback-core", "logback-classic");
+            safeAddFoundVersionStatus(coreVersion);
+            VersionUtil.checkForVersionEquality(loggerContext, classicVersion, coreVersion, LOGBACK_CLASSIC_MODULE_NAME, LOGBACK_CORE_MODULE_NAME);
         } catch (NoClassDefFoundError e) {
-            contextAware.addWarn("Missing ch.logback.core.util.VersionUtil class on classpath. The version of logback-core is probably older than 1.5.26.");
+            contextAware.addWarn(e.toString());
+            contextAware.addWarn("Missing class on classpath. The version of "+LOGBACK_CORE_MODULE_NAME+" is probably older than 1.5.26.");
         } catch (NoSuchMethodError e) {
             contextAware.addWarn(e.toString());
-            contextAware.addWarn("The version of logback-core is probably older than 1.5.26.");
+            contextAware.addWarn("The version of "+LOGBACK_CORE_MODULE_NAME +" is probably older than 1.5.26.");
+        }
+    }
+
+    private void safeAddFoundVersionStatus(String coreVersion) {
+        try {
+            VersionUtil.addFoundVersionStatus(loggerContext, LOGBACK_CORE_MODULE_NAME, coreVersion);
+        } catch (IllegalAccessError e) {
+            contextAware.addWarn(e.toString());
+            contextAware.addWarn("The version of "+LOGBACK_CORE_MODULE_NAME+" is probably older than 1.6.9.");
         }
     }
 

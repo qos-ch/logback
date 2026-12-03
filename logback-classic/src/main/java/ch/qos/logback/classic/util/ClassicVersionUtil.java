@@ -35,6 +35,7 @@ public class ClassicVersionUtil {
     static String CLASSIC_MODULE_VERSION_PROPERTY_KEY = CLASSIC_MODULE_NAME + "-version";
 
 
+
     // Code copied from VersionUtil. It must be located in the encompassing module and cannot be
     // shared.
     //
