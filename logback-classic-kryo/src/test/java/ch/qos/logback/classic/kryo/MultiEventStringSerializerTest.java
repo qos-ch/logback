@@ -19,7 +19,11 @@ import com.esotericsoftware.kryo.kryo5.io.Output;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.util.zip.Deflater;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class MultiEventStringSerializerTest {
 
@@ -136,6 +140,88 @@ public class MultiEventStringSerializerTest {
         // First write is NEW (may enter deflate stream); later writes are CACHED.
         String[] records = { "same", "same", "same", "other", "same" };
         assertThat(writeThenReadAll(records)).containsExactly(records);
+    }
+
+    @Test
+    public void stringAtTheFrameLimitRoundTrips() {
+        String atLimit = "a".repeat(KryoEncoder.MAX_BUFFER_SIZE - 16);
+        assertThat(writeThenReadAll(atLimit)).containsExactly(atLimit);
+    }
+
+    @Test
+    public void chunkExpandingBeyondOneRecordIsRejected() {
+        // a chunk of a few hundred bytes inflating to more than one record can hold
+        byte[] record = compressedRecord(deflateChunk(KryoEncoder.MAX_BUFFER_SIZE + 1));
+        assertThat(record.length).isLessThan(1024);
+
+        MultiEventCompressedStringSerializer reader = new MultiEventCompressedStringSerializer(256);
+        assertThatThrownBy(() -> reader.read(kryo, new Input(record), String.class))
+                .hasRootCauseMessage("Deflate chunk expands beyond "
+                        + MultiEventCompressedStringSerializer.MAX_RECORD_SIZE + " bytes");
+    }
+
+    @Test
+    public void chunkLongerThanAnEventFrameIsRejected() {
+        int chunkLength = KryoEncoder.MAX_BUFFER_SIZE + 1;
+        Output out = new Output(64, -1);
+        out.writeBytes(newEntryHeader());
+        out.writeByte(MultiEventCompressedStringSerializer.COMPRESSED);
+        out.writeInt(chunkLength);
+        out.flush();
+
+        MultiEventCompressedStringSerializer reader = new MultiEventCompressedStringSerializer(256);
+        assertThatThrownBy(() -> reader.read(kryo, new Input(out.toBytes()), String.class))
+                .hasRootCauseMessage("Deflate chunk length out of range: " + chunkLength);
+    }
+
+    /** The 2-byte entry header of a new entry with id 1, as the writer emits it. */
+    private static byte[] newEntryHeader() {
+        Output out = new Output(512, -1);
+        new MultiEventCompressedStringSerializer(256).write(new Kryo(), out, "x");
+        out.flush();
+        byte[] bytes = out.toBytes();
+        return new byte[] { bytes[0], bytes[1] };
+    }
+
+    private static byte[] compressedRecord(byte[] chunk) {
+        Output out = new Output(chunk.length + 32, -1);
+        out.writeBytes(newEntryHeader());
+        out.writeByte(MultiEventCompressedStringSerializer.COMPRESSED);
+        out.writeInt(chunk.length);
+        out.writeBytes(chunk);
+        out.flush();
+        return out.toBytes();
+    }
+
+    /** One SYNC_FLUSH segment holding a 4-byte big-endian length then that many zero bytes. */
+    private static byte[] deflateChunk(int utf8Length) {
+        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION, true);
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        byte[] out = new byte[512];
+        byte[] prefix = { (byte) (utf8Length >>> 24), (byte) (utf8Length >>> 16), (byte) (utf8Length >>> 8),
+                (byte) utf8Length };
+        deflater.setInput(prefix);
+        drain(deflater, sink, out);
+        byte[] zeros = new byte[8192];
+        int written = 0;
+        while (written < utf8Length) {
+            int len = Math.min(zeros.length, utf8Length - written);
+            deflater.setInput(zeros, 0, len);
+            drain(deflater, sink, out);
+            written += len;
+        }
+        deflater.end();
+        return sink.toByteArray();
+    }
+
+    private static void drain(Deflater deflater, ByteArrayOutputStream sink, byte[] out) {
+        int n;
+        do {
+            n = deflater.deflate(out, 0, out.length, Deflater.SYNC_FLUSH);
+            if (n > 0) {
+                sink.write(out, 0, n);
+            }
+        } while (n == out.length);
     }
 
     private String[] writeThenReadAll(String... values) {
