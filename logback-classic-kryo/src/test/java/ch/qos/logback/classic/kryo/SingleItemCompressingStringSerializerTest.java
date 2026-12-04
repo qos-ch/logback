@@ -19,7 +19,12 @@ import com.esotericsoftware.kryo.kryo5.io.Output;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.zip.GZIPOutputStream;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class SingleItemCompressingStringSerializerTest {
 
@@ -47,6 +52,71 @@ public class SingleItemCompressingStringSerializerTest {
         out.flush();
         byte[] bytes = out.toBytes();
         assertThat(bytes[2]).isEqualTo(SingleItemCompressingStringSerializer.COMPRESSED);
+    }
+
+    @Test
+    public void stringAtTheFrameLimitRoundTrips() {
+        String atLimit = "a".repeat(KryoEncoder.MAX_BUFFER_SIZE - 16);
+        assertThat(writeThenRead(atLimit)).isEqualTo(atLimit);
+    }
+
+    @Test
+    public void memberExpandingBeyondTheFrameLimitIsRejected() throws IOException {
+        // a gzip member of a few hundred bytes inflating to more than an event frame can hold
+        byte[] record = compressedRecord(gzipZeros(KryoEncoder.MAX_BUFFER_SIZE + 1));
+        assertThat(record.length).isLessThan(1024);
+
+        SingleItemCompressingStringSerializer reader = new SingleItemCompressingStringSerializer(256);
+        assertThatThrownBy(() -> reader.read(kryo, new Input(record), String.class))
+                .hasRootCauseMessage("Gzip member expands beyond "
+                        + SingleItemCompressingStringSerializer.MAX_DECOMPRESSED_SIZE + " bytes");
+    }
+
+    @Test
+    public void memberLongerThanAnEventFrameIsRejected() {
+        int compressedLength = KryoEncoder.MAX_BUFFER_SIZE + 1;
+        Output out = new Output(64, -1);
+        out.writeBytes(newEntryHeader());
+        out.writeByte(SingleItemCompressingStringSerializer.COMPRESSED);
+        out.writeInt(compressedLength);
+        out.flush();
+
+        SingleItemCompressingStringSerializer reader = new SingleItemCompressingStringSerializer(256);
+        assertThatThrownBy(() -> reader.read(kryo, new Input(out.toBytes()), String.class))
+                .hasMessage("Gzip member length out of range: " + compressedLength);
+    }
+
+    /** The 2-byte entry header of a new entry with id 1, as the writer emits it. */
+    private static byte[] newEntryHeader() {
+        Output out = new Output(512, -1);
+        new SingleItemCompressingStringSerializer(256).write(new Kryo(), out, "x");
+        out.flush();
+        byte[] bytes = out.toBytes();
+        return new byte[] { bytes[0], bytes[1] };
+    }
+
+    private static byte[] compressedRecord(byte[] gzipMember) {
+        Output out = new Output(gzipMember.length + 32, -1);
+        out.writeBytes(newEntryHeader());
+        out.writeByte(SingleItemCompressingStringSerializer.COMPRESSED);
+        out.writeInt(gzipMember.length);
+        out.writeBytes(gzipMember);
+        out.flush();
+        return out.toBytes();
+    }
+
+    private static byte[] gzipZeros(int length) throws IOException {
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(sink)) {
+            byte[] zeros = new byte[8192];
+            int written = 0;
+            while (written < length) {
+                int len = Math.min(zeros.length, length - written);
+                gzip.write(zeros, 0, len);
+                written += len;
+            }
+        }
+        return sink.toByteArray();
     }
 
     private String writeThenRead(String value) {
