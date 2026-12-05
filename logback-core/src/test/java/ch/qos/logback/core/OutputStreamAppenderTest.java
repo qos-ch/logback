@@ -119,4 +119,46 @@ public class OutputStreamAppenderTest {
     String emtptyIfNull(String s) {
         return s == null ? "" : s;
     }
+
+    private static class RecordingOutputStream extends ByteArrayOutputStream {
+        boolean closed;
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    private static class ThrowingFooterEncoder extends ch.qos.logback.core.encoder.EncoderBase<Object> {
+        @Override
+        public byte[] headerBytes() {
+            return null;
+        }
+
+        @Override
+        public byte[] encode(Object event) {
+            return new byte[0];
+        }
+
+        @Override
+        public byte[] footerBytes() {
+            throw new IllegalStateException("footer failed");
+        }
+    }
+
+    @Test
+    public void stopClosesOutputAndStopsWhenTheFooterThrows() {
+        OutputStreamAppender<Object> appender = new OutputStreamAppender<>();
+        appender.setContext(context);
+        appender.setName("footerThrows");
+        RecordingOutputStream os = new RecordingOutputStream();
+        appender.setOutputStream(os);
+        appender.setEncoder(new ThrowingFooterEncoder());
+        appender.start();
+
+        Assertions.assertThrows(IllegalStateException.class, appender::stop);
+
+        Assertions.assertTrue(os.closed, "the output must be closed even when the footer throws");
+        Assertions.assertFalse(appender.isStarted(), "the appender must stop even when the footer throws");
+    }
 }

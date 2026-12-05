@@ -132,9 +132,15 @@ public class OutputStreamAppender<E> extends UnsynchronizedAppenderBase<E> {
 
         streamWriteLock.lock();
         try {
-            closeOutputStream();
-            super.stop();
-            stopEncoder();
+            try {
+                closeOutputStream();
+            } finally {
+                // A failure while writing the footer must not skip the rest of
+                // the shutdown: the stream still has to be closed and the
+                // appender still has to stop.
+                super.stop();
+                stopEncoder();
+            }
         } finally {
             streamWriteLock.unlock();
         }
@@ -159,10 +165,15 @@ public class OutputStreamAppender<E> extends UnsynchronizedAppenderBase<E> {
             try {
                 // before closing we have to output out encooder's footer
                 encoderClose();
-                this.outputStream.close();
+            } finally {
+                // Close even when the footer could not be written: the failure
+                // is preserved for the caller by the rethrown exception.
+                try {
+                    this.outputStream.close();
+                } catch (IOException e) {
+                    addStatus(new ErrorStatus("Could not close output stream for OutputStreamAppender.", this, e));
+                }
                 this.outputStream = null;
-            } catch (IOException e) {
-                addStatus(new ErrorStatus("Could not close output stream for OutputStreamAppender.", this, e));
             }
         }
     }
