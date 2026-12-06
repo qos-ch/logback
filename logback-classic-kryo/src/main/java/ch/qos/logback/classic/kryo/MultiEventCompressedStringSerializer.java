@@ -52,6 +52,14 @@ public class MultiEventCompressedStringSerializer extends SerializerBase<String>
 
     private static final int DEFLATE_BUF = 512;
 
+    /**
+     * Most bytes one record may hold: the 4-byte length prefix plus a string the encoder wrote
+     * into a buffer of {@link KryoEncoder#MAX_BUFFER_SIZE} bytes, which is also the longest
+     * EVENT frame {@link KryoDecoder} accepts. A chunk that expands past this is damage, not a
+     * string.
+     */
+    static final int MAX_RECORD_SIZE = 4 + KryoEncoder.MAX_BUFFER_SIZE;
+
     /** Accumulated (uncompressed UTF-8 size − compressed chunk size) for logging/metrics. */
     private int totalGain = 0;
 
@@ -133,13 +141,22 @@ public class MultiEventCompressedStringSerializer extends SerializerBase<String>
 
     private String readCompressed(Input input) throws DataFormatException, IOException {
         int chunkLength = input.readInt();
+        if (chunkLength < 0 || chunkLength > KryoEncoder.MAX_BUFFER_SIZE) {
+            throw new IOException("Deflate chunk length out of range: " + chunkLength);
+        }
         byte[] chunk = input.readBytes(chunkLength);
         ensureReadPipeline();
         inflater.setInput(chunk);
+        int produced = 0;
         while (!inflater.needsInput()) {
             int n = inflater.inflate(inflateBuf);
             if (n <= 0) {
                 break;
+            }
+            produced += n;
+            if (produced > MAX_RECORD_SIZE) {
+                inflated.reset();
+                throw new IOException("Deflate chunk expands beyond " + MAX_RECORD_SIZE + " bytes");
             }
             inflated.write(inflateBuf, 0, n);
         }

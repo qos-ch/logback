@@ -31,6 +31,13 @@ public class SingleItemCompressingStringSerializer extends SerializerBase<String
     static byte UNMODIFIED = 'U';
     static byte COMPRESSED = 'C';
 
+    /**
+     * Most bytes a record may decompress to: the encoder wrote the string into a buffer of
+     * {@link KryoEncoder#MAX_BUFFER_SIZE} bytes, which is also the longest EVENT frame
+     * {@link KryoDecoder} accepts. A member that expands past this is damage, not a string.
+     */
+    static final int MAX_DECOMPRESSED_SIZE = KryoEncoder.MAX_BUFFER_SIZE;
+
     int totalGain = 0;
     private final ReusableUtf8 utf8 = new ReusableUtf8();
 
@@ -89,6 +96,9 @@ public class SingleItemCompressingStringSerializer extends SerializerBase<String
             return value;
         } else { // COMPRESSED
             int compressedLength = input.readInt();
+            if (compressedLength < 0 || compressedLength > KryoEncoder.MAX_BUFFER_SIZE) {
+                throw new RuntimeException("Gzip member length out of range: " + compressedLength);
+            }
             byte[] compressedBytes = input.readBytes(compressedLength);
             byte[] decompressedBytes = decompressGzip(compressedBytes);
             String value = utf8.decode(decompressedBytes, 0, decompressedBytes.length);
@@ -104,7 +114,10 @@ public class SingleItemCompressingStringSerializer extends SerializerBase<String
 
         ByteArrayInputStream bais = new ByteArrayInputStream(compressedBytes);
         try (GZIPInputStream gzip = new GZIPInputStream(bais)) {
-            byte[] result = gzip.readAllBytes();
+            byte[] result = gzip.readNBytes(MAX_DECOMPRESSED_SIZE + 1);
+            if (result.length > MAX_DECOMPRESSED_SIZE) {
+                throw new IOException("Gzip member expands beyond " + MAX_DECOMPRESSED_SIZE + " bytes");
+            }
             return result;
         } catch (IOException e) {
             throw new RuntimeException(e);
