@@ -86,7 +86,14 @@ public class Parser<E> extends ContextAwareBase {
     }
 
     public Node parse() throws ScanException {
-        return E();
+        Node node = E();
+        Token remaining = getCurentToken();
+        if (remaining != null) {
+            String message = "Unexpected token " + remaining + " in pattern";
+            addError(message);
+            throw new ScanException(message);
+        }
+        return node;
     }
 
     // E = TEopt

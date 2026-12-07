@@ -39,6 +39,15 @@ public class ParserTest {
     }
 
     @Test
+    public void rejectsUnmatchedClosingParenthesis() throws ScanException {
+        Parser<Object> parser = new Parser<>("%msg) - %n");
+        parser.setContext(context);
+
+        Assertions.assertThrows(ScanException.class, parser::parse);
+        new StatusChecker(context).assertContainsMatch("Unexpected token.*in pattern");
+    }
+
+    @Test
     public void testKeyword() throws Exception {
 
         {
