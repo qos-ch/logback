@@ -22,6 +22,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.net.server.HardenedLoggingEventInputStream;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.util.LoggerNameUtil;
 
 // Contributors: Moses Hohman <mmhohman@rainbow.uchicago.edu>
 
@@ -49,6 +50,7 @@ public class SocketNode implements Runnable {
     Logger logger;
     boolean closed = false;
     SimpleSocketServer socketServer;
+    private boolean loggerNameRejectionReported = false;
 
     public SocketNode(SimpleSocketServer socketServer, Socket socket, LoggerContext context) {
         this.socketServer = socketServer;
@@ -82,8 +84,15 @@ public class SocketNode implements Runnable {
                 // read an event from the wire
                 event = (ILoggingEvent) hardenedLoggingEventInputStream.readObject();
                 // get a logger from the hierarchy. The name of the logger is taken to
-                // be the name contained in the event.
-                remoteLogger = loggerContext.getLogger(event.getLoggerName());
+                // be the name contained in the event. Since getLogger() creates and keeps a
+                // logger for each element of the name, a name chosen by the client is bounded
+                // before it reaches the hierarchy.
+                String loggerName = event.getLoggerName();
+                if (!LoggerNameUtil.isAcceptableForeignLoggerName(loggerName)) {
+                    reportLoggerNameRejection(loggerName);
+                    continue;
+                }
+                remoteLogger = loggerContext.getLogger(loggerName);
                 // apply the logger-level filter
                 if (remoteLogger.isEnabledFor(event.getLevel())) {
                     // finally log the event as if was generated locally
@@ -103,6 +112,16 @@ public class SocketNode implements Runnable {
 
         socketServer.socketNodeClosing(this);
         close();
+    }
+
+    private void reportLoggerNameRejection(String loggerName) {
+        if (loggerNameRejectionReported) {
+            return;
+        }
+        loggerNameRejectionReported = true;
+        int length = (loggerName == null) ? -1 : loggerName.length();
+        logger.warn("Discarding event(s) from " + remoteSocketAddress + " whose logger name is null or longer than "
+                + LoggerNameUtil.MAX_FOREIGN_LOGGER_NAME_LENGTH + " characters. Length was " + length + ".");
     }
 
     void close() {
