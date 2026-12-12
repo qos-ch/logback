@@ -71,7 +71,12 @@ public class COWArrayList<E> implements List<E> {
 
     AtomicBoolean fresh = new AtomicBoolean(false);
     CopyOnWriteArrayList<E> underlyingList = new CopyOnWriteArrayList<E>();
-    E[] ourCopy;
+    volatile E[] ourCopy;
+    // Serializes refreshCopy() against markAsStale() so that a refresh which
+    // copied the list before a concurrent modification cannot afterwards
+    // mark that stale copy as fresh, losing the invalidation. The lock is
+    // only taken on writes and on refreshes; the fresh fast path is lock-free.
+    private final Object refreshLock = new Object();
     final E[] modelArray;
 
     public COWArrayList(E[] modelArray) {
@@ -100,7 +105,11 @@ public class COWArrayList<E> implements List<E> {
 
     private void refreshCopyIfNecessary() {
         if (!isFresh()) {
-            refreshCopy();
+            synchronized (refreshLock) {
+                if (!isFresh()) {
+                    refreshCopy();
+                }
+            }
         }
     }
 
@@ -139,7 +148,9 @@ public class COWArrayList<E> implements List<E> {
     }
 
     private void markAsStale() {
-        fresh.set(false);
+        synchronized (refreshLock) {
+            fresh.set(false);
+        }
     }
 
     public void addIfAbsent(E e) {
@@ -168,36 +179,36 @@ public class COWArrayList<E> implements List<E> {
 
     @Override
     public boolean addAll(Collection<? extends E> c) {
-        markAsStale();
         boolean result = underlyingList.addAll(c);
+        markAsStale();
         return result;
     }
 
     @Override
     public boolean addAll(int index, Collection<? extends E> col) {
-        markAsStale();
         boolean result = underlyingList.addAll(index, col);
+        markAsStale();
         return result;
     }
 
     @Override
     public boolean removeAll(Collection<?> col) {
-        markAsStale();
         boolean result = underlyingList.removeAll(col);
+        markAsStale();
         return result;
     }
 
     @Override
     public boolean retainAll(Collection<?> col) {
-        markAsStale();
         boolean result = underlyingList.retainAll(col);
+        markAsStale();
         return result;
     }
 
     @Override
     public void clear() {
-        markAsStale();
         underlyingList.clear();
+        markAsStale();
     }
 
     @Override
@@ -208,21 +219,21 @@ public class COWArrayList<E> implements List<E> {
 
     @Override
     public E set(int index, E element) {
-        markAsStale();
         E e = underlyingList.set(index, element);
+        markAsStale();
         return e;
     }
 
     @Override
     public void add(int index, E element) {
-        markAsStale();
         underlyingList.add(index, element);
+        markAsStale();
     }
 
     @Override
     public E remove(int index) {
-        markAsStale();
         E e = (E) underlyingList.remove(index);
+        markAsStale();
         return e;
     }
 
