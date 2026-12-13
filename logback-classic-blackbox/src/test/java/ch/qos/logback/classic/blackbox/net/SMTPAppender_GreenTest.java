@@ -433,6 +433,28 @@ public class SMTPAppender_GreenTest {
     }
 
     @Test
+    public void multiLineSubjectTruncatedAtFirstCarriageReturn() throws Exception {
+        startSMTPServer(NO_SSL);
+        String line1 = "line 1 of subject";
+        String subject = line1 + "\rBcc: nospam@qos.ch\r";
+        buildSMTPAppender(subject, ASYNCHRONOUS);
+
+        smtpAppender.setLayout(buildPatternLayout(DEFAULT_PATTERN));
+        smtpAppender.start();
+        logger.addAppender(smtpAppender);
+        logger.debug("hello");
+        logger.error("en error", new Exception("an exception"));
+
+        Thread.yield();
+        waitUntilEmailIsSent();
+        waitForServerToReceiveEmails(1);
+
+        MimeMessage[] mma = greenMailServer.getReceivedMessages();
+        assertEquals(1, mma.length);
+        assertEquals(line1, mma[0].getSubject());
+    }
+
+    @Test
     public void authenticated() throws Exception {
         startSMTPServer(NO_SSL);
         buildSMTPAppender("testMultipleTo", SYNCHRONOUS);
