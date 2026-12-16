@@ -18,6 +18,7 @@ import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.joran.JoranConfigurator;
 import ch.qos.logback.classic.util.LogbackMDCAdapter;
 import ch.qos.logback.core.joran.spi.JoranException;
+import ch.qos.logback.core.status.Status;
 import ch.qos.logback.core.status.testUtil.StatusChecker;
 import ch.qos.logback.core.testUtil.RandomUtil;
 import ch.qos.logback.core.util.StatusPrinter2;
@@ -27,7 +28,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.spi.MDCAdapter;
 
+import java.io.File;
+import java.io.IOException;
+
 import static ch.qos.logback.core.kryo.KryoCoreConstants.KRYO_UNSAFE_PROPERTY_KEY;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class JoranTest {
 
@@ -86,5 +91,25 @@ public class JoranTest {
         logger.debug(msg+1);
         logger.error(msg, new Exception("Exception message"));
         checker.assertIsWarningOrErrorFree();
+    }
+
+    /**
+     * A configuration written for 1.6.7 may set stream version 5. The appender must keep
+     * logging: the encoder warns and writes version 6 instead.
+     */
+    @Test
+    public void streamVersion5IsReplacedBy6() throws JoranException, IOException {
+        configure(KryoClassicStreamTestConstants.JORAN_INPUT_PREFIX + "streamVersion5.xml");
+        Logger logger = loggerContext.getLogger(this.getClass().getName());
+        logger.debug("hello world");
+        logger.debug("hello world 1");
+        checker.assertContainsMatch(Status.WARN, "Stream version 5 is deprecated and no longer written");
+        // read before stop(), which clears the context's properties
+        File file = new File(loggerContext.getProperty("destdir") + "/streamVersion5.kryo");
+        loggerContext.stop();
+
+        KryoDecoder decoder = new KryoDecoder(file);
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, decoder.getStreamVersion());
+        assertEquals(2, decoder.decodeAsList().size());
     }
 }

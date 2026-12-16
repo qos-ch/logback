@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE configuration>
+
+<configuration>
+    <import class="ch.qos.logback.classic.encoder.JsonEncoder"/>
+    <import class="ch.qos.logback.core.FileAppender"/>
+    <import class="ch.qos.logback.classic.kryo.KryoEncoder"/>
+    <import class="ch.qos.logback.core.status.OnConsoleStatusListener"/>
+
+    <statusListener class="OnConsoleStatusListener"/>
+
+    <appender name="FILE" class="FileAppender">
+        <file>${destdir}/streamVersion5.kryo</file>
+        <encoder class="KryoEncoder">
+            <!-- deprecated, as found in configurations written for 1.6.7 -->
+            <streamVersion>5</streamVersion>
+        </encoder>
+    </appender>
+
+    <root level="DEBUG">
+        <appender-ref ref="FILE"/>
+    </root>
+</configuration>

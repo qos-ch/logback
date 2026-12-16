@@ -18,6 +18,9 @@ import ch.qos.logback.core.encoder.EncoderBase;
 import com.esotericsoftware.kryo.kryo5.Kryo;
 import com.esotericsoftware.kryo.kryo5.io.Output;
 
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntSupplier;
+
 import static ch.qos.logback.classic.kryo.KryoClassicConstants.*;
 
 public class KryoEncoder extends EncoderBase<ILoggingEvent> {
@@ -34,23 +37,40 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
          * an epoch, and may change or be removed without notice.
          */
         Vanilla,
-        /** Logback's own serializers, stream version 5, framed. The supported format. */
+        /** Logback's own serializers, stream version 6, framed. The supported format. */
         Custom
     };
 
     static int MAX_BUFFER_SIZE = 1024 * 64;
+
+    static final String STREAM_VERSION_5_WARNING = "Stream version " + STREAM_VERSION_5
+            + " is deprecated and no longer written: its frames are poorly protected against damage, and a"
+            + " logged string containing \"STWD\" can make the events that follow it unreadable. Using stream version "
+            + STREAM_VERSION_6 + " instead. Decoders that predate stream version " + STREAM_VERSION_6
+            + " cannot read the resulting files.";
 
     Kryo kryo;
     byte[] buffer = new byte[MAX_BUFFER_SIZE];
     Output output = new Output(buffer);
 
     SerializerType serializerType = SerializerType.Custom;
-    byte streamVersion = STREAM_VERSION_5;
+    byte streamVersion = STREAM_VERSION_6;
     /** True once {@link #setStreamVersion(int)} was called, e.g. from configuration. */
     boolean streamVersionExplicitlySet = false;
 
     int eventsInEpoch;
     int maxEventsBeforeReset = DEFAULT_MAX_EVENTS_BEFORE_RESET;
+
+    /** Source of the per-header CRC seed of version 6 streams; replaceable in tests. */
+    IntSupplier crcSeedSource = () -> ThreadLocalRandom.current().nextInt();
+    /** CRC seed of the current version 6 epoch, set by {@link #headerBytes()}. */
+    int crcSeed;
+
+    /**
+     * Tests only: lets {@link #start()} keep stream version 5 instead of replacing it by 6.
+     * Version 5 files must still be decodable, and tests need encoders that produce them.
+     */
+    boolean allowStreamVersion5ForTesting = false;
 
     @Override
     public void start() {
@@ -63,6 +83,11 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
                         + STREAM_VERSION_0 + " instead.");
             }
             this.streamVersion = STREAM_VERSION_0;
+        } else if (serializerType == SerializerType.Custom && streamVersion == STREAM_VERSION_5
+                && !allowStreamVersion5ForTesting) {
+            // refusing to start would stop the appender from logging: write version 6 instead
+            addWarn(STREAM_VERSION_5_WARNING);
+            this.streamVersion = STREAM_VERSION_6;
         }
         this.kryo = makeFreshKryo();
         if(kryo == null) {
@@ -107,8 +132,19 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
 
     /**
      * Stream format version written into the header: {@link KryoClassicConstants#STREAM_VERSION_0}
-     * for Vanilla, {@link KryoClassicConstants#STREAM_VERSION_5} for Custom
-     * ({@link LoggingEventKryoVOSerializerV5}, framed with {@link StreamFrameV5}).
+     * for Vanilla, {@link KryoClassicConstants#STREAM_VERSION_6} for Custom
+     * ({@link LoggingEventKryoVOSerializerV5}, framed with {@link StreamFrameV6}).
+     * Version 6 is the default; there is normally no reason to call this method.
+     *
+     * <p><strong>Stream version {@link KryoClassicConstants#STREAM_VERSION_5} is deprecated and is no
+     * longer written.</strong> If it is set, {@link #start()} logs a warning and writes version 6
+     * instead. Version 5 frames carry only a 3-bit CRC covering a few bytes of each event, so
+     * damaged events can go undetected. Worse, any logged string containing {@code STWD} (a message
+     * argument, an MDC value, a thread name) makes a version 5 decoder treat an intact event as
+     * damage: anyone able to get such a string into a log line can make the events that follow it
+     * unreadable, up to the end of the epoch or of the whole file. Existing version 5 files can
+     * still be read by {@link KryoDecoder}. Decoders that predate version 6 cannot read the files
+     * written instead: upgrade them before or together with the writers.
      */
     public void setStreamVersion(int streamVersion) {
         this.streamVersion = (byte) streamVersion;
@@ -120,17 +156,36 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
     }
 
     /**
-     * Fixed stream preamble: magic (4) + version (1) + flags (1).
-     * Written once at the start of the stream by the appender.
+     * Stream preamble: magic (4) + version (1) + flags (1), followed for version 6 by a
+     * 15-bit CRC seed (2), drawn anew for each header. Written at the start of the stream by
+     * the appender, and by {@link #encode(ILoggingEvent)} at each epoch reset.
      */
     @Override
-    public byte[] headerBytes() {
+    synchronized public byte[] headerBytes() {
         byte flags = (serializerType == SerializerType.Custom) ? FLAG_CUSTOM_SERIALIZER : 0;
+        if (streamVersion == STREAM_VERSION_6) {
+            crcSeed = crcSeedSource.getAsInt() & StreamFrameV6.SEED_MASK;
+            return new byte[] {
+                    STREAM_MAGIC[0], STREAM_MAGIC[1], STREAM_MAGIC[2], STREAM_MAGIC[3],
+                    streamVersion,
+                    flags,
+                    (byte) (crcSeed >>> 8),
+                    (byte) crcSeed
+            };
+        }
         return new byte[] {
                 STREAM_MAGIC[0], STREAM_MAGIC[1], STREAM_MAGIC[2], STREAM_MAGIC[3],
                 streamVersion,
                 flags
         };
+    }
+
+    private boolean isV6() {
+        return streamVersion == STREAM_VERSION_6;
+    }
+
+    private byte[] closeCode() {
+        return isV6() ? StreamFrameV6.closeCode(crcSeed) : StreamFrameV5.closeCode();
     }
 
     @Override
@@ -143,19 +198,22 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
             return copyOf(buffer, 0, output.position());
         }
 
-        int reserved = StreamFrameV5.MAX_PREFIX;
+        int reserved = isV6() ? StreamFrameV6.MAX_PREFIX : StreamFrameV5.MAX_PREFIX;
         output.setPosition(reserved);
         kryo.writeObject(output, loggerEventKryoVO);
         output.flush();
         int payloadLen = output.position() - reserved;
-        int prefixLen = StreamFrameV5.writeEventPrefix(buffer, reserved, payloadLen);
+        int prefixLen = isV6()
+                ? StreamFrameV6.writeEventPrefix(buffer, reserved, payloadLen, crcSeed)
+                : StreamFrameV5.writeEventPrefix(buffer, reserved, payloadLen);
         int start = reserved - prefixLen;
         int framedLen = prefixLen + payloadLen;
         eventsInEpoch++;
         if (eventsInEpoch < maxEventsBeforeReset) {
             return copyOf(buffer, start, framedLen);
         }
-        byte[] close = StreamFrameV5.closeCode();
+        // the CLOSE belongs to the ending epoch: compute it before headerBytes() draws a new seed
+        byte[] close = closeCode();
         byte[] header = headerBytes();
         byte[] out = new byte[framedLen + close.length + header.length];
         System.arraycopy(buffer, start, out, 0, framedLen);
@@ -174,8 +232,9 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
     @Override
     synchronized public byte[] footerBytes() {
         if (isFramed() && eventsInEpoch > 0) {
+            byte[] close = closeCode();
             resetEpoch();
-            return StreamFrameV5.closeCode();
+            return close;
         }
         resetEpoch();
         return new byte[0];
