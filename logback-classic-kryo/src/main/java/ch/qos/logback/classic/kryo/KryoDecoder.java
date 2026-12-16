@@ -74,6 +74,12 @@ public class KryoDecoder {
     KryoEncoder.SerializerType serializerType;
     byte streamVersion;
 
+    /** CRC seed of the current version 6 epoch, from its header. */
+    int crcSeed;
+
+    /** Length of the header read by the constructor. */
+    int firstHeaderLength;
+
     /**
      * Open a Kryo stream and configure the decoder from its header.
      */
@@ -157,11 +163,36 @@ public class KryoDecoder {
             throw new IOException("Invalid stream magic: expected STWD, got "
                     + formatBytes(Arrays.copyOf(rec, STREAM_MAGIC.length)));
         }
+        rec = completeHeader(rec);
+        if (rec == null) {
+            throw new IOException("Stream too short for version " + STREAM_VERSION_6 + " stream header (need "
+                    + StreamFrameV6.HEADER_SIZE + " bytes)");
+        }
         try {
             applyHeaderBytes(rec);
         } catch (IllegalArgumentException e) {
             throw new IOException(e.getMessage(), e);
         }
+        firstHeaderLength = rec.length;
+    }
+
+    /**
+     * Given the first {@link KryoClassicConstants#STREAM_HEADER_SIZE} bytes of a header, reads
+     * the rest of a longer header, as announced by its version byte.
+     *
+     * @return the whole header, or null if the input ended first
+     */
+    private byte[] completeHeader(byte[] rec) {
+        int size = streamHeaderSize(rec[4]);
+        if (size == rec.length) {
+            return rec;
+        }
+        byte[] full = Arrays.copyOf(rec, size);
+        int need = size - rec.length;
+        if (readRaw(full, rec.length, need) < need) {
+            return null;
+        }
+        return full;
     }
 
     void applyHeaderBytes(byte[] rec) {
@@ -170,6 +201,7 @@ public class KryoDecoder {
         serializerType = ((flags & FLAG_CUSTOM_SERIALIZER) != 0)
                 ? KryoEncoder.SerializerType.Custom
                 : KryoEncoder.SerializerType.Vanilla;
+        crcSeed = (streamVersion == STREAM_VERSION_6) ? StreamFrameV6.seedOf(rec) : 0;
         Log.debug("Stream version is " + streamVersion);
         rebuildKryo();
     }
@@ -353,7 +385,7 @@ public class KryoDecoder {
         resyncCount = 0;
         endedMidEvent = false;
         stopRequested = false;
-        bytesConsumed = STREAM_HEADER_SIZE;
+        bytesConsumed = firstHeaderLength;
         statsHolder.count = 0;
         try {
             // the header read by the constructor opens the first epoch
@@ -429,7 +461,10 @@ public class KryoDecoder {
         try {
             while (true) {
                 int before = count;
-                boolean more = decodeOneV5(predicate, statsHolder);
+                // a later header may switch the version, e.g. a V6 session appended to a V5 file
+                boolean more = (streamVersion == STREAM_VERSION_6)
+                        ? decodeOneV6(predicate, statsHolder)
+                        : decodeOneV5(predicate, statsHolder);
                 if (!more) {
                     break;
                 }
@@ -466,20 +501,7 @@ public class KryoDecoder {
             return false;
         }
         if (b0 == (STREAM_MAGIC[0] & 0xFF)) {
-            byte[] rec = new byte[STREAM_HEADER_SIZE];
-            rec[0] = (byte) b0;
-            int got = readRaw(rec, 1, STREAM_HEADER_SIZE - 1);
-            if (got < STREAM_HEADER_SIZE - 1) {
-                endedMidEvent = true;
-                return false;
-            }
-            if (StreamFrameV5.isStreamHeader(rec)) {
-                applyHeaderBytes(rec);
-                bytesConsumed += rec.length;
-                reportEpoch(frameStart);
-                return true;
-            }
-            return resyncToHeader(rec);
+            return decodeHeaderRecord(b0, frameStart);
         }
         int type = StreamFrameV5.typeOf(b0);
         ByteArrayOutputStream seed = new ByteArrayOutputStream(8);
@@ -504,6 +526,94 @@ public class KryoDecoder {
             return resyncToHeader(prefix);
         }
         return finishEventV5(predicate, stats, prefix, b0, lenBytes, len);
+    }
+
+    /**
+     * Reads a stream header whose first byte, {@code b0}, was already read at {@code frameStart}.
+     */
+    private boolean decodeHeaderRecord(int b0, long frameStart) {
+        byte[] rec = new byte[STREAM_HEADER_SIZE];
+        rec[0] = (byte) b0;
+        int got = readRaw(rec, 1, STREAM_HEADER_SIZE - 1);
+        if (got < STREAM_HEADER_SIZE - 1) {
+            endedMidEvent = true;
+            return false;
+        }
+        if (!StreamFrameV5.isStreamHeader(rec)) {
+            return resyncToHeader(rec);
+        }
+        rec = completeHeader(rec);
+        if (rec == null) {
+            endedMidEvent = true;
+            return false;
+        }
+        applyHeaderBytes(rec);
+        bytesConsumed += rec.length;
+        reportEpoch(frameStart);
+        return true;
+    }
+
+    /**
+     * One V6 header or frame. Unlike V5, an EVENT payload is not scanned for {@code STWD}: logged
+     * strings may contain it. A torn write instead fails the CRC, the decode, or the check that
+     * the decode consumed the whole payload, each of which resyncs to the next header.
+     */
+    private boolean decodeOneV6(Predicate<LoggingEventKryoVO> predicate, FrameLoopStats stats) {
+        long frameStart = position();
+        int b0 = readRawByte();
+        if (b0 < 0) {
+            return false;
+        }
+        if (b0 == (STREAM_MAGIC[0] & 0xFF)) {
+            return decodeHeaderRecord(b0, frameStart);
+        }
+        if (!StreamFrameV6.isFrameStart(b0)) {
+            // e.g. a zero-filled region left by a crash
+            Log.error("KryoDecoder: V6 frame marker bit missing at count=" + stats.count);
+            return resyncToHeader(new byte[] {(byte) b0});
+        }
+        int b1 = readRawByte();
+        if (b1 < 0) {
+            endedMidEvent = true;
+            return false;
+        }
+        ByteArrayOutputStream seed = new ByteArrayOutputStream(8);
+        seed.write(b0);
+        seed.write(b1);
+        int len = readUnsignedVarInt(seed);
+        byte[] prefix = seed.toByteArray();
+        if (len < 0) {
+            return resyncToHeader(prefix);
+        }
+        if (len > KryoEncoder.MAX_BUFFER_SIZE) {
+            Log.error("KryoDecoder: V6 frame length " + len + " exceeds max");
+            return resyncToHeader(prefix);
+        }
+        byte[] lenBytes = Arrays.copyOfRange(prefix, 2, prefix.length);
+        byte[] payload = new byte[len];
+        int got = readRaw(payload, 0, len);
+        if (got < len) {
+            // the input ran out inside the payload
+            endedMidEvent = true;
+            Log.error("KryoDecoder: truncated V6 EVENT payload count=" + stats.count
+                    + " got=" + got + " expected=" + len);
+            return resyncToHeader(got <= 0 ? prefix : concat(prefix, payload, got));
+        }
+        byte[] frame = concat(prefix, payload, len);
+        if (!StreamFrameV6.crcMatches(crcSeed, b0, b1, lenBytes, payload, 0, len)) {
+            Log.error("KryoDecoder: V6 frame CRC mismatch at count=" + stats.count);
+            if (!resyncToHeader(frame)) {
+                rebuildKryo();
+            }
+            return true;
+        }
+        if (len == 0) {
+            // CLOSE
+            rebuildKryo();
+            bytesConsumed += prefix.length;
+            return true;
+        }
+        return acceptEvent(predicate, stats, payload, frame, true);
     }
 
     private boolean finishEventV5(Predicate<LoggingEventKryoVO> predicate, FrameLoopStats stats,
@@ -533,15 +643,24 @@ public class KryoDecoder {
             }
             return true;
         }
-        return acceptEvent(predicate, stats, payload, concat(prefix, payload, payload.length));
+        return acceptEvent(predicate, stats, payload, concat(prefix, payload, payload.length), false);
     }
 
+    /**
+     * @param wholePayload when true, a decode that leaves payload bytes unread counts as a
+     *                     failure: the encoder writes exactly one event per payload
+     */
     private boolean acceptEvent(Predicate<LoggingEventKryoVO> predicate, FrameLoopStats stats,
-                                byte[] payload, byte[] seedOnFail) {
+                                byte[] payload, byte[] seedOnFail, boolean wholePayload) {
         LoggingEventKryoVO event;
         long decodeStart = System.nanoTime();
         try {
-            event = kryo.readObject(new Input(payload), LoggingEventKryoVO.class);
+            Input payloadInput = new Input(payload);
+            event = kryo.readObject(payloadInput, LoggingEventKryoVO.class);
+            if (wholePayload && payloadInput.position() != payload.length) {
+                throw new KryoException("EVENT payload has " + (payload.length - payloadInput.position())
+                        + " trailing bytes");
+            }
         } catch (RuntimeException e) {
             Log.error("KryoDecoder: EVENT payload decode failed count=" + stats.count, e);
             if (!resyncToHeader(seedOnFail)) {
@@ -608,21 +727,19 @@ public class KryoDecoder {
                     window = Arrays.copyOfRange(window, window.length - keep, window.length);
                 }
             }
-            int have = window.length - idx;
-            // the window ends with the last byte read
-            long headerOffset = position() - have;
+            // the window ends with the last byte read: push back the bytes from the magic on,
+            // and read the header again from there, its length depending on its version
+            prependUnread(Arrays.copyOfRange(window, idx, window.length));
+            long headerOffset = position();
             byte[] header = new byte[STREAM_HEADER_SIZE];
-            int copy = Math.min(have, STREAM_HEADER_SIZE);
-            System.arraycopy(window, idx, header, 0, copy);
-            if (have < STREAM_HEADER_SIZE) {
-                int need = STREAM_HEADER_SIZE - have;
-                if (readRaw(header, have, need) != need) {
-                    return false;
-                }
-            } else if (have > STREAM_HEADER_SIZE) {
-                prependUnread(Arrays.copyOfRange(window, idx + STREAM_HEADER_SIZE, window.length));
+            if (readRaw(header, 0, STREAM_HEADER_SIZE) != STREAM_HEADER_SIZE) {
+                return false;
             }
             if (!StreamFrameV5.isStreamHeader(header)) {
+                return false;
+            }
+            header = completeHeader(header);
+            if (header == null) {
                 return false;
             }
             applyHeaderBytes(header);

@@ -149,6 +149,7 @@ public class VersionConversionTest {
         kryoEncoder.setContext(loggerContext);
         kryoEncoder.setSerializerType(headerTuple.serializerType());
         kryoEncoder.setStreamVersion(headerTuple.streamVersion());
+        kryoEncoder.allowStreamVersion5ForTesting = true;
 
         kryoEncoder.start();
         return kryoEncoder;

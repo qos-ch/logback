@@ -34,13 +34,27 @@ public class KryoClassicConstants {
      */
     public static final byte STREAM_VERSION_5 = 5;
 
+    /**
+     * Version 6: the same serializers as version 5, framed with {@link StreamFrameV6}: a
+     * 15-bit CRC over the whole payload, seeded from an 8-byte header.
+     */
+    public static final byte STREAM_VERSION_6 = 6;
 
-    /** Size of the fixed stream header: magic (4) + version (1) + flags (1). */
+
+    /**
+     * Size of the fixed stream header: magic (4) + version (1) + flags (1). Version 6 headers
+     * carry two more bytes, see {@link #streamHeaderSize(byte)}.
+     */
     public static final int STREAM_HEADER_SIZE = 6;
+
+    /** Size of the stream header of the given version. */
+    public static int streamHeaderSize(byte streamVersion) {
+        return streamVersion == STREAM_VERSION_6 ? StreamFrameV6.HEADER_SIZE : STREAM_HEADER_SIZE;
+    }
 
     /** True when the body after the stream header uses framed EVENT/CLOSE records. */
     public static boolean isFramed(byte streamVersion) {
-        return streamVersion == STREAM_VERSION_5;
+        return streamVersion == STREAM_VERSION_5 || streamVersion == STREAM_VERSION_6;
     }
 
     /** Flag bit: Custom serializers (unset means Vanilla). */

@@ -50,6 +50,8 @@ public class KryoBuilder {
     static Kryo buildCustomForVersion(byte streamVersion) {
         switch (streamVersion) {
             case KryoClassicConstants.STREAM_VERSION_5:
+            case KryoClassicConstants.STREAM_VERSION_6:
+                // V6 changes the framing only, the payload is the same as V5
                 return buildLoggerEventKryoVO_CustomV5();
             default:
                 throw new IllegalArgumentException("Unsupported stream version for Custom: "

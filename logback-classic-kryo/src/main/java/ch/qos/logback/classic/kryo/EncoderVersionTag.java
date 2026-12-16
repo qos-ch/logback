@@ -61,7 +61,10 @@ public final class EncoderVersionTag {
     static EncoderVersionTag CUSTOM_V5 = new EncoderVersionTag(KryoEncoder.SerializerType.Custom, KryoClassicConstants.STREAM_VERSION_5);
 
 
+    static EncoderVersionTag CUSTOM_V6 = new EncoderVersionTag(KryoEncoder.SerializerType.Custom, KryoClassicConstants.STREAM_VERSION_6);
+
     static final String CUSTOM_KRYO_SUFFIX_V5 = "-custom-v5.kryo";
+    static final String CUSTOM_KRYO_SUFFIX_V6 = "-custom-v6.kryo";
     static final String VANILLA_KRYO_SUFFIX = "-vanilla.kryo";
 
 
@@ -86,6 +89,8 @@ public final class EncoderVersionTag {
         if (serializerType == KryoEncoder.SerializerType.Custom) {
             if (streamVersion == KryoClassicConstants.STREAM_VERSION_5)
                 return CUSTOM_KRYO_SUFFIX_V5;
+            if (streamVersion == KryoClassicConstants.STREAM_VERSION_6)
+                return CUSTOM_KRYO_SUFFIX_V6;
         }
 
         throw new

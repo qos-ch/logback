@@ -334,6 +334,7 @@ public class EpochSeekTest {
         encoder.setContext(loggerContext);
         encoder.setSerializerType(KryoEncoder.SerializerType.Custom);
         encoder.setStreamVersion(STREAM_VERSION_5);
+        encoder.allowStreamVersion5ForTesting = true; // V5 fixtures for the decoder
         encoder.setMaxEventsBeforeReset(EPOCH_SIZE);
         encoder.start();
         ByteArrayOutputStream out = new ByteArrayOutputStream();

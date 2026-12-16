@@ -106,6 +106,7 @@ public class IdReuseRoundTripTest {
         encoder.setContext(loggerContext);
         encoder.setSerializerType(KryoEncoder.SerializerType.Custom);
         encoder.setStreamVersion(STREAM_VERSION_5);
+        encoder.allowStreamVersion5ForTesting = true; // V5 fixtures for the decoder
         encoder.setMaxEventsBeforeReset(maxEventsBeforeReset);
         encoder.start();
 

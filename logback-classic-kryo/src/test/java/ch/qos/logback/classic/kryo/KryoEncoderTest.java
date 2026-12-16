@@ -57,7 +57,7 @@ public class KryoEncoderTest {
     static Stream<Arguments> kryoFactories() {
         return Stream.of(
                 Arguments.of("Vanilla",  KryoEncoder.SerializerType.Vanilla, KryoClassicConstants.STREAM_VERSION_0),
-                Arguments.of("V5", KryoEncoder.SerializerType.Custom, KryoClassicConstants.STREAM_VERSION_5)
+                Arguments.of("V6", KryoEncoder.SerializerType.Custom, KryoClassicConstants.STREAM_VERSION_6)
         );
     }
 
@@ -162,9 +162,9 @@ public class KryoEncoderTest {
     }
 
     @Test
-    public void v5FramesEventsAndResetsEpoch() throws IOException {
+    public void v6FramesEventsAndResetsEpoch() throws IOException {
         Logger logger = loggerContext.getLogger(KryoEncoderTest.class);
-        String filename = KryoClassicTestConstants.TEST_OUTPUT_DIR_PREFIX + diff + "/V5-framed.kryo";
+        String filename = KryoClassicTestConstants.TEST_OUTPUT_DIR_PREFIX + diff + "/V6-framed.kryo";
         java.nio.file.Files.createDirectories(java.nio.file.Path.of(filename).getParent());
 
         FileAppender<ILoggingEvent> fileAppender = new FileAppender<>();
@@ -174,8 +174,10 @@ public class KryoEncoderTest {
 
         KryoEncoder encoder = new KryoEncoder();
         encoder.setSerializerType(KryoEncoder.SerializerType.Custom);
-        encoder.setStreamVersion(KryoClassicConstants.STREAM_VERSION_5);
         encoder.setMaxEventsBeforeReset(4);
+        // a fixed seed makes every CLOSE frame identical, so that they can be counted
+        final int seed = 0x1234;
+        encoder.crcSeedSource = () -> seed;
         encoder.setContext(loggerContext);
         encoder.start();
 
@@ -193,11 +195,63 @@ public class KryoEncoderTest {
         fileAppender.stop();
 
         byte[] fileBytes = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(filename));
-        assertEquals(3, StreamFrameV5.countOccurrences(fileBytes, StreamFrameV5.closeCode()));
+        assertEquals(3, StreamFrameV5.countOccurrences(fileBytes, StreamFrameV6.closeCode(seed)));
         assertEquals(3, StreamFrameV5.countOccurrences(fileBytes, KryoClassicConstants.STREAM_MAGIC));
 
         verify(filename, witnessList, KryoEncoder.SerializerType.Custom,
-                KryoClassicConstants.STREAM_VERSION_5);
+                KryoClassicConstants.STREAM_VERSION_6);
+    }
+
+    static final String VERSION_5_DEPRECATED = "Stream version 5 is deprecated";
+
+    private KryoEncoder startCustomEncoder(Integer explicitStreamVersion) {
+        KryoEncoder encoder = new KryoEncoder();
+        encoder.setContext(loggerContext);
+        if (explicitStreamVersion != null) {
+            encoder.setStreamVersion(explicitStreamVersion);
+        }
+        encoder.start();
+        assertTrue(encoder.isStarted());
+        return encoder;
+    }
+
+    @Test
+    public void defaultIsCustomStreamVersion6WithoutWarning() {
+        KryoEncoder encoder = startCustomEncoder(null);
+
+        assertEquals(KryoEncoder.SerializerType.Custom, encoder.getSerializerType());
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, encoder.getStreamVersion());
+        byte[] header = encoder.headerBytes();
+        assertEquals(StreamFrameV6.HEADER_SIZE, header.length);
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, header[4]);
+        new StatusChecker(loggerContext).assertIsWarningOrErrorFree();
+    }
+
+    @Test
+    public void explicitStreamVersion6HasNoWarning() {
+        KryoEncoder encoder = startCustomEncoder((int) KryoClassicConstants.STREAM_VERSION_6);
+
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, encoder.getStreamVersion());
+        new StatusChecker(loggerContext).assertIsWarningOrErrorFree();
+    }
+
+    @Test
+    public void explicitStreamVersion5IsReplacedBy6WithWarning() {
+        KryoEncoder encoder = startCustomEncoder((int) KryoClassicConstants.STREAM_VERSION_5);
+
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, encoder.getStreamVersion());
+        byte[] header = encoder.headerBytes();
+        assertEquals(StreamFrameV6.HEADER_SIZE, header.length);
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, header[4]);
+        new StatusChecker(loggerContext).assertContainsMatch(Status.WARN, VERSION_5_DEPRECATED);
+    }
+
+    /** Vanilla ignores the stream version: setting 5 there warns about that, not about deprecation. */
+    @Test
+    public void vanillaWithStreamVersion5HasNoDeprecationWarning() {
+        startVanillaEncoder((int) KryoClassicConstants.STREAM_VERSION_5);
+
+        new StatusChecker(loggerContext).assertNoMatch(VERSION_5_DEPRECATED);
     }
 
     static final String VANILLA_VERSION_WARNING = "Stream version 5 is not applicable to the Vanilla serializer type";

@@ -391,6 +391,7 @@ public class ResilienceTest {
         encoder.setContext(loggerContext);
         encoder.setSerializerType(KryoEncoder.SerializerType.Custom);
         encoder.setStreamVersion(streamVersion);
+        encoder.allowStreamVersion5ForTesting = true; // V5 fixtures for the decoder
         encoder.start();
         return encoder;
     }
