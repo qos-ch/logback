@@ -90,17 +90,24 @@ public class ResilienceTest {
         List<LoggingEventKryoVO> expected = new ArrayList<>();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(first.headerBytes());
+        int firstEventsStart = out.size();
         appendEvents(first, logger, 0, firstEpoch, expected, out);
+        int firstEventsEnd = out.size();
         out.write(incompleteIncorrectEvent());
         // CLOSE omitted on purpose
+        int secondHeaderAt = out.size();
         out.write(second.headerBytes());
+        int secondEventsStart = out.size();
         appendEvents(second, logger, firstEpoch, secondEpoch, expected, out);
 
         byte[] bytes = out.toByteArray();
-        assertEquals(0, StreamFrameV5.countOccurrences(bytes, StreamFrameV5.closeCode()),
-                "fixture must not contain CLOSE");
-        assertEquals(2, StreamFrameV5.countOccurrences(bytes, STREAM_MAGIC),
-                "file header plus mid-stream header");
+        // Walk the frames rather than search for the 2-byte CLOSE code, which event bytes
+        // can contain by chance.
+        assertTrue(StreamFrameV5.isStreamHeader(bytes), "file header");
+        assertTrue(StreamFrameV5.isStreamHeader(java.util.Arrays.copyOfRange(bytes, secondHeaderAt, secondEventsStart)),
+                "mid-stream header");
+        assertOnlyEventFrames(bytes, firstEventsStart, firstEventsEnd);
+        assertOnlyEventFrames(bytes, secondEventsStart, bytes.length);
 
         Path path = Path.of(KryoClassicTestConstants.TEST_OUTPUT_DIR_PREFIX + diff
                 + "/v5-incomplete-missing-close.kryo");
@@ -113,6 +120,28 @@ public class ResilienceTest {
         assertEquals(expected.size(), actual.size());
         assertEquals(expected, actual);
         assertEquals(firstEpoch + secondEpoch, actual.size());
+    }
+
+    /**
+     * Walks the V5 frames of {@code bytes[from, to)}: each must be an EVENT, so the fixture holds
+     * no CLOSE, and the last must end exactly at {@code to}.
+     */
+    private static void assertOnlyEventFrames(byte[] bytes, int from, int to) {
+        int p = from;
+        while (p < to) {
+            assertEquals(StreamFrameV5.TYPE_EVENT, StreamFrameV5.typeOf(bytes[p] & 0xFF), "frame type at " + p);
+            int len = 0;
+            int shift = 0;
+            int q = p + 1;
+            int b;
+            do {
+                b = bytes[q++] & 0xFF;
+                len |= (b & 0x7F) << shift;
+                shift += 7;
+            } while ((b & 0x80) != 0);
+            p = q + len;
+        }
+        assertEquals(to, p, "frames must end where the segment ends");
     }
 
     /** EVENT prefix claiming 80 payload bytes, wrong CRC, only 7 payload bytes. */
@@ -195,6 +224,39 @@ public class ResilienceTest {
         KryoDecoder decoder = new KryoDecoder(new File(path.toString()));
         List<LoggingEventKryoVO> actual = decoder.decodeAsList();
         assertEquals(expected, actual);
+    }
+
+    /**
+     * Logged strings are written verbatim, so an intact EVENT payload may contain the STWD
+     * magic. Such an event, and the events after it, must still be decoded (PR #1083).
+     */
+    @Test
+    public void v5_magicInsideLoggedString_isNotATornWrite() throws IOException {
+        Logger logger = loggerContext.getLogger(ResilienceTest.class);
+        String[] values = {"STWD51", "x STWD ok", "STWD\u0005\u0001"};
+        for (int v = 0; v < values.length; v++) {
+            String value = values[v];
+            KryoEncoder encoder = newEncoder(STREAM_VERSION_5);
+            List<LoggingEventKryoVO> expected = new ArrayList<>();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.write(encoder.headerBytes());
+            appendEvents(encoder, logger, 0, 2, expected, out);
+            LoggingEvent event = new LoggingEvent("x", logger, Level.INFO, "user {}", null, new Object[]{value});
+            expected.add(new LoggingEventKryoVO(event));
+            out.write(encoder.encode(event));
+            appendEvents(encoder, logger, 3, 3, expected, out);
+            byte[] bytes = out.toByteArray();
+            assertTrue(StreamFrameV5.countOccurrences(bytes, STREAM_MAGIC) > 1, "fixture must carry STWD in a payload");
+
+            String name = "v5-magic-in-string-" + v + ".kryo";
+            KryoDecoder.DecodeStats stats = decode(bytes, name);
+            assertEquals(6, stats.count(), value);
+            assertEquals(0, stats.resyncCount(), value);
+
+            Path path = Path.of(KryoClassicTestConstants.TEST_OUTPUT_DIR_PREFIX + diff + "/" + name);
+            List<LoggingEventKryoVO> actual = new KryoDecoder(new File(path.toString())).decodeAsList();
+            assertEquals(expected, actual, value);
+        }
     }
 
     /** A clean file reports no damage and consumes every byte. */

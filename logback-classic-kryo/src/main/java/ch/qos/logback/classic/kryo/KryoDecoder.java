@@ -554,7 +554,7 @@ public class KryoDecoder {
     }
 
     /**
-     * One V6 header or frame. Unlike V5, an EVENT payload is not scanned for {@code STWD}: logged
+     * One V6 header or frame. As in V5, an EVENT payload is not scanned for {@code STWD}: logged
      * strings may contain it. A torn write instead fails the CRC, the decode, or the check that
      * the decode consumed the whole payload, each of which resyncs to the next header.
      */
@@ -613,7 +613,7 @@ public class KryoDecoder {
             bytesConsumed += prefix.length;
             return true;
         }
-        return acceptEvent(predicate, stats, payload, frame, true);
+        return acceptEvent(predicate, stats, payload, frame);
     }
 
     private boolean finishEventV5(Predicate<LoggingEventKryoVO> predicate, FrameLoopStats stats,
@@ -631,11 +631,10 @@ public class KryoDecoder {
                     + " got=" + got + " expected=" + len);
             return resyncToHeader(got <= 0 ? prefix : concat(prefix, payload, got));
         }
-        if (StreamFrameV5.indexOfMagic(payload, 0, payload.length) >= 0) {
-            Log.error("KryoDecoder: STWD inside V5 EVENT payload at count=" + stats.count
-                    + ", treating as torn write");
-            return resyncToHeader(concat(prefix, payload, payload.length));
-        }
+        // STWD inside the payload is not by itself a torn write: logged strings are written
+        // verbatim and may contain it. A torn write fails the CRC, the decode, or the check in
+        // acceptEvent that the decode consumed the whole payload, and each of these resyncs
+        // to the header found in the payload.
         if (!StreamFrameV5.crcMatches(packedByte, lenBytes, payload, 0, len)) {
             Log.error("KryoDecoder: EVENT CRC mismatch at count=" + stats.count);
             if (!resyncToHeader(concat(prefix, payload, payload.length))) {
@@ -643,21 +642,22 @@ public class KryoDecoder {
             }
             return true;
         }
-        return acceptEvent(predicate, stats, payload, concat(prefix, payload, payload.length), false);
+        return acceptEvent(predicate, stats, payload, concat(prefix, payload, payload.length));
     }
 
     /**
-     * @param wholePayload when true, a decode that leaves payload bytes unread counts as a
-     *                     failure: the encoder writes exactly one event per payload
+     * Decodes one EVENT payload. A decode that leaves payload bytes unread counts as a failure:
+     * the encoder writes exactly one event per payload, so trailing bytes reveal a torn write
+     * that got past the frame CRC.
      */
     private boolean acceptEvent(Predicate<LoggingEventKryoVO> predicate, FrameLoopStats stats,
-                                byte[] payload, byte[] seedOnFail, boolean wholePayload) {
+                                byte[] payload, byte[] seedOnFail) {
         LoggingEventKryoVO event;
         long decodeStart = System.nanoTime();
         try {
             Input payloadInput = new Input(payload);
             event = kryo.readObject(payloadInput, LoggingEventKryoVO.class);
-            if (wholePayload && payloadInput.position() != payload.length) {
+            if (payloadInput.position() != payload.length) {
                 throw new KryoException("EVENT payload has " + (payload.length - payloadInput.position())
                         + " trailing bytes");
             }
