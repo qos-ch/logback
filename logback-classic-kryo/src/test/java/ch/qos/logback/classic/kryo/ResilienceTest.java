@@ -114,7 +114,7 @@ public class ResilienceTest {
         Files.createDirectories(path.getParent());
         Files.write(path, bytes);
 
-        KryoDecoder decoder = new KryoDecoder(new File(path.toString()));
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString())));
         assertEquals(STREAM_VERSION_5, decoder.getStreamVersion());
         List<LoggingEventKryoVO> actual = decoder.decodeAsList();
         assertEquals(expected.size(), actual.size());
@@ -186,7 +186,7 @@ public class ResilienceTest {
         Files.createDirectories(path.getParent());
         Files.write(path, bytes);
 
-        KryoDecoder decoder = new KryoDecoder(new File(path.toString()));
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString())));
         assertEquals(STREAM_VERSION_5, decoder.getStreamVersion());
         List<LoggingEventKryoVO> actual = decoder.decodeAsList();
         assertEquals(expected, actual);
@@ -221,7 +221,7 @@ public class ResilienceTest {
         Files.createDirectories(path.getParent());
         Files.write(path, out.toByteArray());
 
-        KryoDecoder decoder = new KryoDecoder(new File(path.toString()));
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString())));
         List<LoggingEventKryoVO> actual = decoder.decodeAsList();
         assertEquals(expected, actual);
     }
@@ -254,7 +254,7 @@ public class ResilienceTest {
             assertEquals(0, stats.resyncCount(), value);
 
             Path path = Path.of(KryoClassicTestConstants.TEST_OUTPUT_DIR_PREFIX + diff + "/" + name);
-            List<LoggingEventKryoVO> actual = new KryoDecoder(new File(path.toString())).decodeAsList();
+            List<LoggingEventKryoVO> actual = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString()))).decodeAsList();
             assertEquals(expected, actual, value);
         }
     }
@@ -346,7 +346,7 @@ public class ResilienceTest {
         Files.createDirectories(path.getParent());
         Files.write(path, out.toByteArray());
         List<LoggingEventKryoVO> actual = new ArrayList<>();
-        KryoDecoder.DecodeStats stats = new KryoDecoder(new File(path.toString())).decodeWithConsumer(actual::add);
+        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString()))).decodeWithConsumer(actual::add);
 
         assertEquals(expected, actual);
         assertTrue(stats.resyncCount() > 0);
@@ -374,7 +374,7 @@ public class ResilienceTest {
         Files.createDirectories(path.getParent());
         Files.write(path, out.toByteArray());
         List<LoggingEventKryoVO> actual = new ArrayList<>();
-        KryoDecoder.DecodeStats stats = new KryoDecoder(new File(path.toString())).decodeWithConsumer(actual::add);
+        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString()))).decodeWithConsumer(actual::add);
 
         assertEquals(expected, actual);
         assertTrue(stats.resyncCount() > 0);
@@ -444,7 +444,7 @@ public class ResilienceTest {
         Path path = Path.of(KryoClassicTestConstants.TEST_OUTPUT_DIR_PREFIX + diff + "/" + name);
         Files.createDirectories(path.getParent());
         Files.write(path, bytes);
-        return new KryoDecoder(new File(path.toString())).decodeWithConsumer(event -> {
+        return KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString()))).decodeWithConsumer(event -> {
         });
     }
 

@@ -80,6 +80,12 @@ public class KryoDecoder {
     /** Length of the header read by the constructor. */
     int firstHeaderLength;
 
+    static final String STREAM_VERSION_5_REFUSED = "Stream version " + STREAM_VERSION_5
+            + " is deprecated and refused by default, as its frames are poorly protected against damage."
+            + " To decode it nonetheless, call KryoDecoder#setAcceptStreamVersion5(true) before decoding.";
+
+    private boolean acceptStreamVersion5 = false;
+
     /**
      * Open a Kryo stream and configure the decoder from its header.
      */
@@ -235,6 +241,32 @@ public class KryoDecoder {
     }
 
     /**
+     * Whether to decode stream version {@link KryoClassicConstants#STREAM_VERSION_5}, false by
+     * default. Version 5 was written by logback 1.6.7 and 1.6.8. Its frames carry only a 3-bit CRC
+     * covering a few bytes of each event, so that damaged events can go undetected.
+     *
+     * <p>Unless it is accepted, decoding a version 5 stream throws an {@link IOException}. If the
+     * stream switches to version 5 later on, decoding ends there, as for an unsupported version:
+     * the events before are decoded, and {@link DecodeStats#truncated()} is true.
+     *
+     * <p>To be called before decoding.
+     *
+     * @since 1.6.10
+     */
+    public void setAcceptStreamVersion5(boolean acceptStreamVersion5) {
+        this.acceptStreamVersion5 = acceptStreamVersion5;
+    }
+
+    /** @since 1.6.10 */
+    public boolean isAcceptStreamVersion5() {
+        return acceptStreamVersion5;
+    }
+
+    private boolean isRefused(byte version) {
+        return version == STREAM_VERSION_5 && !acceptStreamVersion5;
+    }
+
+    /**
      * Sets the listener told of each epoch, the first one included, during the next decode.
      */
     public void setEpochListener(EpochListener epochListener) {
@@ -379,6 +411,9 @@ public class KryoDecoder {
      * The input is closed when decoding ends, so a decoder cannot resume; open a new one at an
      * epoch's offset instead. An exception thrown by {@code predicate} ends decoding and
      * propagates unchanged.
+     *
+     * @throws IOException if the stream is of version 5 and that version is not accepted, see
+     *                     {@link #setAcceptStreamVersion5(boolean)}
      */
     public DecodeStats decodeWhile(Predicate<LoggingEventKryoVO> predicate) throws IOException {
         Log.trace("Decoding Kryo called with predicate");
@@ -388,6 +423,10 @@ public class KryoDecoder {
         bytesConsumed = firstHeaderLength;
         statsHolder.count = 0;
         try {
+            // not checked by the constructor, which precedes setAcceptStreamVersion5
+            if (isRefused(streamVersion)) {
+                throw new IOException(STREAM_VERSION_5_REFUSED);
+            }
             // the header read by the constructor opens the first epoch
             reportEpoch(startOffset);
             if (isFramed(streamVersion)) {
@@ -479,7 +518,7 @@ public class KryoDecoder {
             }
             return stats(count, decodeNanos, consumeNanos);
         } catch (KryoException | IllegalArgumentException e) {
-            // IllegalArgumentException: a later header announces an unsupported stream version
+            // IllegalArgumentException: a later header announces an unsupported or refused version
             Log.error("KryoDecoder#decodeFramed: Failed to decode kryo stream count="+count, e);
             resyncCount++;
             return stats(count, decodeNanos, consumeNanos);
@@ -547,10 +586,18 @@ public class KryoDecoder {
             endedMidEvent = true;
             return false;
         }
-        applyHeaderBytes(rec);
-        bytesConsumed += rec.length;
-        reportEpoch(frameStart);
+        startEpoch(rec, frameStart);
         return true;
+    }
+
+    /** Applies a header met while decoding, at {@code offset}. */
+    private void startEpoch(byte[] header, long offset) {
+        if (isRefused(header[4])) {
+            throw new IllegalArgumentException(STREAM_VERSION_5_REFUSED);
+        }
+        applyHeaderBytes(header);
+        bytesConsumed += header.length;
+        reportEpoch(offset);
     }
 
     /**
@@ -770,9 +817,7 @@ public class KryoDecoder {
             if (header == null) {
                 return false;
             }
-            applyHeaderBytes(header);
-            bytesConsumed += header.length;
-            reportEpoch(headerOffset);
+            startEpoch(header, headerOffset);
             return true;
         } catch (KryoException e) {
             return false;

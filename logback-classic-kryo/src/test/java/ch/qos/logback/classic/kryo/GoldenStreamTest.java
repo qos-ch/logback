@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +34,8 @@ import java.util.stream.Stream;
 import static ch.qos.logback.core.kryo.KryoCoreConstants.KRYO_UNSAFE_PROPERTY_KEY;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Guards the wire format: {@link GoldenEvents} encoded by {@link KryoEncoder} must give the
@@ -111,11 +114,20 @@ public class GoldenStreamTest {
         File file = dir.resolve(GoldenEvents.fileName(tag)).toFile();
         Files.write(file.toPath(), GoldenEvents.readGolden(tag));
 
-        KryoDecoder decoder = new KryoDecoder(file);
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(file));
         assertEquals(tag.serializerType(), decoder.getSerializerType());
         assertEquals(tag.streamVersion(), decoder.getStreamVersion());
         List<LoggingEventKryoVO> decoded = decoder.decodeAsList();
         assertEquals(GoldenEvents.events(), decoded);
+    }
+
+    @Test
+    public void v5IsRefusedByDefault() throws IOException {
+        KryoDecoder decoder = new KryoDecoder(
+                new ByteArrayInputStream(GoldenEvents.readGolden(EncoderVersionTag.CUSTOM_V5)));
+        assertFalse(decoder.isAcceptStreamVersion5());
+        IOException e = assertThrows(IOException.class, decoder::decodeAsList);
+        assertEquals(KryoDecoder.STREAM_VERSION_5_REFUSED, e.getMessage());
     }
 
     /** The V6 golden stream has one epoch per seed, each header carrying its seed. */
