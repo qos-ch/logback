@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  */
 public class Duration {
 
-    private final static String DOUBLE_PART = "([0-9]*(.[0-9]+)?)";
+    private final static String DOUBLE_PART = "([0-9]+(\\.[0-9]+)?|\\.[0-9]+)";
     private final static int DOUBLE_GROUP = 1;
 
     private final static String UNIT_PART = "(|milli(second)?|second(e)?|minute|hour|day)s?";
