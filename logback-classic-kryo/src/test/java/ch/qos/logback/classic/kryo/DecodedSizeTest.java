@@ -29,12 +29,15 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Strings which are small once compressed but large once decoded, and bogus lengths.
@@ -62,7 +65,10 @@ public class DecodedSizeTest {
         List<String> messages = List.of("before", longest, json.toString(), "b".repeat(300), "after");
 
         List<String> decoded = new ArrayList<>();
-        KryoDecoder.DecodeStats stats = newDecoder(encode(messages))
+        // the message in JSON exceeds the limit for version 6
+        byte[] bytes = encode(messages, KryoClassicConstants.DEFAULT_MAX_EVENTS_BEFORE_RESET,
+                KryoClassicConstants.STREAM_VERSION_5);
+        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.trusted(newDecoder(bytes))
                 .decodeWithConsumer(e -> decoded.add(e.getMessage()));
         assertEquals(messages, decoded);
         assertFalse(stats.truncated());
@@ -72,7 +78,8 @@ public class DecodedSizeTest {
     public void tooLongAStringCostsOnlyItsEpoch() throws IOException {
         String tooLong = "a".repeat(KryoClassicConstants.MAX_DECOMPRESSED_STRING_SIZE + 1);
         List<String> decoded = new ArrayList<>();
-        KryoDecoder.DecodeStats stats = newDecoder(encode(List.of("1", tooLong, "3", "4", "5"), 3))
+        KryoDecoder.DecodeStats stats = newDecoder(encode(List.of("1", tooLong, "3", "4", "5"), 3,
+                KryoClassicConstants.STREAM_VERSION_6))
                 .decodeWithConsumer(e -> decoded.add(e.getMessage()));
         assertEquals(List.of("1", "4", "5"), decoded);
         assertEquals(1, stats.resyncCount());
@@ -122,6 +129,47 @@ public class DecodedSizeTest {
         assertThrows(KryoException.class,
                 () -> new KeyValuePairCollectionSerializerV5(16).read(kryo, new Input(bytes), kvpListClass()));
         assertThrows(KryoException.class, () -> kryo.readObject(new Input(bytes), ArrayList.class));
+        assertThrows(KryoException.class, () -> kryo.readObject(new Input(bytes), HashMap.class));
+    }
+
+    /** A valid entry follows, as a HashMap allocates its table only when the first one is added. */
+    @Test
+    public void bogusLengthOfContextPropertiesIsRejected() {
+        Kryo kryo = KryoBuilder.buildLoggerEventKryoVO_CustomV5();
+        Output out = new Output(64);
+        out.writeVarInt(1 << 30, true);
+        kryo.writeClassAndObject(out, "a");
+        kryo.writeClassAndObject(out, "b");
+        KryoException e = assertThrows(KryoException.class,
+                () -> kryo.readObject(new Input(out.toBytes()), HashMap.class));
+        assertTrue(e.getMessage().contains("bytes left in the event"), e.getMessage());
+    }
+
+    /** Kryo writes a list of nulls as its length and a single byte, so that the input never runs out. */
+    @Test
+    public void longListOfNullsIsRejected() {
+        Kryo kryo = KryoBuilder.buildLoggerEventKryoVO_CustomV5();
+        Output out = new Output(64);
+        kryo.writeObject(out, new ArrayList<>(Collections.nCopies(10_000_000, null)));
+        assertTrue(out.position() < 10);
+        KryoException e = assertThrows(KryoException.class,
+                () -> kryo.readObject(new Input(out.toBytes()), ArrayList.class));
+        assertTrue(e.getMessage().contains("bytes left in the event"), e.getMessage());
+    }
+
+    /** Kryo would allocate an Object[] of any length, even within a list that is not sized up front. */
+    @Test
+    public void typesWhichOnlyReserveAnIdAreRejected() {
+        Kryo kryo = KryoBuilder.buildLoggerEventKryoVO_CustomV5();
+        // ids are part of the stream format
+        assertEquals(10, kryo.getRegistration(Object[].class).getId());
+        Output out = new Output(64);
+        out.writeVarIntFlag(true, 1 + 1, true); // a list of 1 element
+        kryo.writeClass(out, Object[].class);
+        out.writeVarInt((1 << 30) + 1, true);
+        KryoException e = assertThrows(KryoException.class,
+                () -> kryo.readObject(new Input(out.toBytes()), ArrayList.class));
+        assertTrue(e.getMessage().contains("Unexpected object of " + Object[].class), e.getMessage());
     }
 
     @SuppressWarnings("unchecked")
@@ -133,15 +181,13 @@ public class DecodedSizeTest {
         return new KryoDecoder(new ByteArrayInputStream(bytes));
     }
 
-    private byte[] encode(List<String> messages) throws IOException {
-        return encode(messages, KryoClassicConstants.DEFAULT_MAX_EVENTS_BEFORE_RESET);
-    }
-
-    private byte[] encode(List<String> messages, int maxEventsBeforeReset) throws IOException {
+    private byte[] encode(List<String> messages, int maxEventsBeforeReset, byte streamVersion) throws IOException {
         KryoEncoder encoder = new KryoEncoder();
         encoder.setContext(loggerContext);
         // existing files may contain strings of any size
         encoder.limitSizes = false;
+        encoder.allowStreamVersion5ForTesting = true;
+        encoder.setStreamVersion(streamVersion);
         encoder.setMaxEventsBeforeReset(maxEventsBeforeReset);
         encoder.start();
         ByteArrayOutputStream out = new ByteArrayOutputStream();

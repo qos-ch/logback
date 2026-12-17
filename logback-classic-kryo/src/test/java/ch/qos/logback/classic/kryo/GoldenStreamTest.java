@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Guards the wire format: {@link GoldenEvents} encoded by {@link KryoEncoder} must give the
@@ -114,20 +115,59 @@ public class GoldenStreamTest {
         File file = dir.resolve(GoldenEvents.fileName(tag)).toFile();
         Files.write(file.toPath(), GoldenEvents.readGolden(tag));
 
-        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(file));
+        KryoDecoder decoder = KryoDecoderTestUtil.trusted(new KryoDecoder(file));
         assertEquals(tag.serializerType(), decoder.getSerializerType());
         assertEquals(tag.streamVersion(), decoder.getStreamVersion());
         List<LoggingEventKryoVO> decoded = decoder.decodeAsList();
         assertEquals(GoldenEvents.events(), decoded);
     }
 
+    /** Only version 6 with logback's own serializers is decoded without trusting the source. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("tags")
+    public void otherFormatsAreRefusedByDefault(EncoderVersionTag tag) throws IOException {
+        KryoDecoder decoder = new KryoDecoder(new ByteArrayInputStream(GoldenEvents.readGolden(tag)));
+        assertFalse(decoder.isTrustedSource());
+        if (tag == EncoderVersionTag.CUSTOM_V6) {
+            assertEquals(GoldenEvents.events(), decoder.decodeAsList());
+        } else {
+            assertRefused(decoder);
+        }
+    }
+
+    /** The encoder does not write this combination, but a crafted header may announce it. */
     @Test
-    public void v5IsRefusedByDefault() throws IOException {
-        KryoDecoder decoder = new KryoDecoder(
-                new ByteArrayInputStream(GoldenEvents.readGolden(EncoderVersionTag.CUSTOM_V5)));
-        assertFalse(decoder.isAcceptStreamVersion5());
+    public void vanillaSerializersInVersion6AreRefusedByDefault() throws IOException {
+        byte[] crafted = GoldenEvents.readGolden(EncoderVersionTag.CUSTOM_V6);
+        crafted[5] = 0; // flags
+        KryoDecoder decoder = new KryoDecoder(new ByteArrayInputStream(crafted));
+        assertEquals(KryoClassicConstants.STREAM_VERSION_6, decoder.getStreamVersion());
+        assertEquals(KryoEncoder.SerializerType.Vanilla, decoder.getSerializerType());
+        assertRefused(decoder);
+    }
+
+    /** Switching to the Vanilla serializers later on does not get around the check. */
+    @Test
+    public void laterSwitchToVanillaIsRefusedByDefault() throws IOException {
+        byte[] golden = GoldenEvents.readGolden(EncoderVersionTag.CUSTOM_V6);
+        byte[] crafted = golden.clone();
+        crafted[5] = 0; // flags
+        for (byte[] second : new byte[][] { crafted, GoldenEvents.readGolden(EncoderVersionTag.VANILLA) }) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.write(golden);
+            out.write(second);
+            List<LoggingEventKryoVO> decoded = new ArrayList<>();
+            KryoDecoder.DecodeStats stats = new KryoDecoder(new ByteArrayInputStream(out.toByteArray()))
+                    .decodeWithConsumer(decoded::add);
+            assertEquals(GoldenEvents.events(), decoded);
+            assertTrue(stats.truncated());
+            assertEquals(golden.length, stats.bytesConsumed());
+        }
+    }
+
+    private static void assertRefused(KryoDecoder decoder) {
         IOException e = assertThrows(IOException.class, decoder::decodeAsList);
-        assertEquals(KryoDecoder.STREAM_VERSION_5_REFUSED, e.getMessage());
+        assertTrue(e.getMessage().contains("setTrustedSource(true)"), e.getMessage());
     }
 
     /** The V6 golden stream has one epoch per seed, each header carrying its seed. */

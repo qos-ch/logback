@@ -217,7 +217,7 @@ public class StreamV6Test {
         byte[] bytes = out.toByteArray();
 
         List<LoggingEventKryoVO> actual = new ArrayList<>();
-        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.acceptV5(new KryoDecoder(write(bytes, "v5-v6-v5.kryo")))
+        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.trusted(new KryoDecoder(write(bytes, "v5-v6-v5.kryo")))
                 .decodeWithConsumer(actual::add);
         assertEquals(expected, actual);
         assertEquals(0, stats.resyncCount());

@@ -15,9 +15,9 @@ package ch.qos.logback.classic.kryo;
 
 class KryoDecoderTestUtil {
 
-    /** Version 5 streams must still be decodable, but only on request. */
-    static KryoDecoder acceptV5(KryoDecoder decoder) {
-        decoder.setAcceptStreamVersion5(true);
+    /** Version 5 and Vanilla streams must still be decodable, but only on request. */
+    static KryoDecoder trusted(KryoDecoder decoder) {
+        decoder.setTrustedSource(true);
         return decoder;
     }
 }

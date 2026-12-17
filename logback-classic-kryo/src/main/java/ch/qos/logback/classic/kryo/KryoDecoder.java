@@ -80,11 +80,7 @@ public class KryoDecoder {
     /** Length of the header read by the constructor. */
     int firstHeaderLength;
 
-    static final String STREAM_VERSION_5_REFUSED = "Stream version " + STREAM_VERSION_5
-            + " is deprecated and refused by default, as its frames are poorly protected against damage."
-            + " To decode it nonetheless, call KryoDecoder#setAcceptStreamVersion5(true) before decoding.";
-
-    private boolean acceptStreamVersion5 = false;
+    private boolean trustedSource = false;
 
     /**
      * Open a Kryo stream and configure the decoder from its header.
@@ -215,6 +211,11 @@ public class KryoDecoder {
     void rebuildKryo() {
         FieldByteAccumulator saved = currentFieldByteAccumulator();
         kryo = KryoBuilder.build(serializerType, streamVersion);
+        if (isFramed(streamVersion)) {
+            // kryo counts nested objects: the event itself, the throwables, then a stack frame and
+            // its strings within the innermost throwable
+            kryo.setMaxDepth(MAX_NESTED_THROWABLES + 3);
+        }
         FieldByteAccumulator next = currentFieldByteAccumulator();
         if (next != null) {
             next.merge(saved);
@@ -241,29 +242,52 @@ public class KryoDecoder {
     }
 
     /**
-     * Whether to decode stream version {@link KryoClassicConstants#STREAM_VERSION_5}, false by
-     * default. Version 5 was written by logback 1.6.7 and 1.6.8. Its frames carry only a 3-bit CRC
-     * covering a few bytes of each event, so that damaged events can go undetected.
+     * Whether the stream comes from a trusted source, false by default. Only then are the formats
+     * decoded which are poorly protected against damaged or malicious content:
      *
-     * <p>Unless it is accepted, decoding a version 5 stream throws an {@link IOException}. If the
-     * stream switches to version 5 later on, decoding ends there, as for an unsupported version:
+     * <ul>
+     * <li>Stream version {@link KryoClassicConstants#STREAM_VERSION_5}, written by logback 1.6.7
+     * and 1.6.8. Its frames carry only a 3-bit CRC covering a few bytes of each event, so that
+     * damaged events can go undetected. As its encoders did not limit the size of event fields,
+     * neither does the decoder: a small crafted file can hold events which take gigabytes of memory
+     * once formatted.</li>
+     * <li>Streams of serializer type {@link KryoEncoder.SerializerType#Vanilla}, which is for
+     * internal use only. They have no CRC, and nothing prevents a crafted one from exhausting
+     * memory or the stack.</li>
+     * </ul>
+     *
+     * <p>If the source is not trusted, decoding such a stream throws an {@link IOException}. If a
+     * stream switches to such a format later on, decoding ends there, as for an unsupported version:
      * the events before are decoded, and {@link DecodeStats#truncated()} is true.
      *
-     * <p>To be called before decoding.
+     * <p>This setting does not change how version 6 streams are decoded. To be called before
+     * decoding.
      *
      * @since 1.6.10
      */
-    public void setAcceptStreamVersion5(boolean acceptStreamVersion5) {
-        this.acceptStreamVersion5 = acceptStreamVersion5;
+    public void setTrustedSource(boolean trustedSource) {
+        this.trustedSource = trustedSource;
     }
 
     /** @since 1.6.10 */
-    public boolean isAcceptStreamVersion5() {
-        return acceptStreamVersion5;
+    public boolean isTrustedSource() {
+        return trustedSource;
     }
 
-    private boolean isRefused(byte version) {
-        return version == STREAM_VERSION_5 && !acceptStreamVersion5;
+    /**
+     * Whether the format announced by the last header applied requires a trusted source. The version
+     * alone does not tell: a crafted header may announce version 6 with the Vanilla serializers.
+     */
+    private boolean isRefused() {
+        return !trustedSource
+                && !(streamVersion == STREAM_VERSION_6 && serializerType == KryoEncoder.SerializerType.Custom);
+    }
+
+    private String refusalMessage() {
+        return "Stream version " + (streamVersion & 0xFF) + " with serializer type " + serializerType
+                + " is refused by default, as it is poorly protected against damaged or malicious content."
+                + " If the stream comes from a trusted source, call KryoDecoder#setTrustedSource(true)"
+                + " before decoding.";
     }
 
     /**
@@ -305,7 +329,8 @@ public class KryoDecoder {
      * versus invoking the consumer, plus what the decoder met on the way.
      *
      * @param resyncCount   how many times the decoder met damage (a torn or corrupt frame,
-     *                      an undecodable event) and had to resynchronise or give up
+     *                      an undecodable event) and had to resynchronise or give up, or dropped
+     *                      an event exceeding the size limits of {@link KryoEncoder}
      * @param endedMidEvent whether the stream ended inside a frame or event
      * @param bytesConsumed bytes of the headers and frames which were decoded successfully
      */
@@ -412,8 +437,8 @@ public class KryoDecoder {
      * epoch's offset instead. An exception thrown by {@code predicate} ends decoding and
      * propagates unchanged.
      *
-     * @throws IOException if the stream is of version 5 and that version is not accepted, see
-     *                     {@link #setAcceptStreamVersion5(boolean)}
+     * @throws IOException if the format of the stream requires a trusted source, see
+     *                     {@link #setTrustedSource(boolean)}
      */
     public DecodeStats decodeWhile(Predicate<LoggingEventKryoVO> predicate) throws IOException {
         Log.trace("Decoding Kryo called with predicate");
@@ -423,9 +448,9 @@ public class KryoDecoder {
         bytesConsumed = firstHeaderLength;
         statsHolder.count = 0;
         try {
-            // not checked by the constructor, which precedes setAcceptStreamVersion5
-            if (isRefused(streamVersion)) {
-                throw new IOException(STREAM_VERSION_5_REFUSED);
+            // not checked by the constructor, which precedes setTrustedSource
+            if (isRefused()) {
+                throw new IOException(refusalMessage());
             }
             // the header read by the constructor opens the first epoch
             reportEpoch(startOffset);
@@ -592,10 +617,10 @@ public class KryoDecoder {
 
     /** Applies a header met while decoding, at {@code offset}. */
     private void startEpoch(byte[] header, long offset) {
-        if (isRefused(header[4])) {
-            throw new IllegalArgumentException(STREAM_VERSION_5_REFUSED);
-        }
         applyHeaderBytes(header);
+        if (isRefused()) {
+            throw new IllegalArgumentException(refusalMessage());
+        }
         bytesConsumed += header.length;
         reportEpoch(offset);
     }
@@ -715,6 +740,11 @@ public class KryoDecoder {
             }
             return true;
         }
+        if (streamVersion == STREAM_VERSION_6 && exceedsLimits(event, stats)) {
+            // decoded in full, hence the state of kryo is right for the events that follow
+            resyncCount++;
+            return true;
+        }
         long consumeStart = System.nanoTime();
         boolean more = test(predicate, event);
         long consumeEnd = System.nanoTime();
@@ -729,6 +759,25 @@ public class KryoDecoder {
     }
 
     /**
+     * Whether {@code event} exceeds a limit that {@link KryoEncoder} applies to all version 6
+     * events. If so, it was crafted, or written by a later release with higher limits. Uses the
+     * limiter of the encoder, so that both always agree.
+     */
+    private static boolean exceedsLimits(LoggingEventKryoVO event, FrameLoopStats stats) {
+        try {
+            new EventSizeLimiter(problem -> {
+                throw new KryoException(problem);
+            }).limit(event);
+            return false;
+        } catch (RuntimeException e) {
+            // not only KryoException: a crafted marker list may hold objects other than markers
+            Log.error("KryoDecoder: dropping an event which KryoEncoder would not have written, count="
+                    + stats.count, e);
+            return true;
+        }
+    }
+
+    /**
      * Input holding a whole event. {@link Input#readString()} allocates memory for the length
      * announced by a non-ASCII string before reading it: a bogus length could cause an
      * OutOfMemoryError.
@@ -737,6 +786,18 @@ public class KryoDecoder {
 
         EventInput(byte[] event) {
             super(event);
+        }
+
+        /**
+         * To be called before reading the elements of a collection: each takes at least one byte,
+         * hence there cannot be more of them than bytes left.
+         */
+        static void checkCollectionLength(Input input, int length) {
+            // if backed by a stream, the number of bytes left is unknown
+            if (input.getInputStream() == null && length > input.limit() - input.position()) {
+                throw new KryoException("Collection of " + length + " elements exceeds the "
+                        + (input.limit() - input.position()) + " bytes left in the event");
+            }
         }
 
         @Override

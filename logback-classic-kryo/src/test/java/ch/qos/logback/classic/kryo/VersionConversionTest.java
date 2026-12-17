@@ -100,7 +100,7 @@ public class VersionConversionTest {
         root.setLevel(Level.TRACE);
         root.addAppender(fileAppender);
 
-        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(inputFile));
+        KryoDecoder decoder = KryoDecoderTestUtil.trusted(new KryoDecoder(inputFile));
         KryoDecoder.DecodeStats stats = decoder.decodeAndAppend(loggerContext);
 
         fileAppender.stop();
