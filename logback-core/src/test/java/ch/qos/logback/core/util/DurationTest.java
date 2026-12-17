@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class DurationTest {
 
@@ -99,5 +101,24 @@ public class DurationTest {
             Duration d = Duration.valueOf("5 days");
             assertEquals(5000 * DAYS_CO, d.getMilliseconds());
         }
+    }
+
+    @Test
+    public void invalidValues() {
+        // These used to reach Double.valueOf and fail with a
+        // NumberFormatException about the numeric part, because the
+        // pattern's decimal point was unescaped and every part of the
+        // number was optional.
+        for (String invalid : new String[] {"", "seconds", "1x5 seconds", "1,5 seconds"}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> Duration.valueOf(invalid));
+            assertTrue(e.getMessage().contains("is not in the expected format"),
+                    invalid + ": " + e.getMessage());
+        }
+    }
+
+    @Test
+    public void leadingDecimalPoint() {
+        assertEquals(500, Duration.valueOf(".5 seconds").getMilliseconds());
     }
 }
