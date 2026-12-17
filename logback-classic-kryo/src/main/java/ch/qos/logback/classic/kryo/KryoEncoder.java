@@ -46,7 +46,8 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
 
     static final String STREAM_VERSION_5_WARNING = "Stream version " + STREAM_VERSION_5
             + " is deprecated and no longer written: its frames are poorly protected against damage, and"
-            + " decoders from logback 1.6.7 can be made to drop events by a logged string containing \"STWD\"."
+            + " decoders from logback 1.6.7 and 1.6.8 can be made to drop events by a logged string"
+            + " containing \"STWD\"."
             + " Using stream version " + STREAM_VERSION_6 + " instead. Decoders that predate stream version "
             + STREAM_VERSION_6 + " cannot read the resulting files.";
 
@@ -149,10 +150,11 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
      * <p><strong>Stream version {@link KryoClassicConstants#STREAM_VERSION_5} is deprecated and is no
      * longer written.</strong> If it is set, {@link #start()} logs a warning and writes version 6
      * instead. Version 5 frames carry only a 3-bit CRC covering a few bytes of each event, so
-     * damaged events and torn writes can go undetected. Moreover, the version 5 decoder of logback
-     * 1.6.7 treats any intact event containing {@code STWD} (in a message argument, an MDC value, a
-     * thread name) as damage: anyone able to get such a string into a log line can make the events
-     * that follow it unreadable to that decoder, up to the end of the epoch or of the whole file.
+     * damaged events and torn writes can go undetected. Moreover, the version 5 decoders of logback
+     * 1.6.7 and 1.6.8 treat any intact event containing {@code STWD} (in a message argument, an MDC
+     * value, a thread name) as damage: anyone able to get such a string into a log line can make the
+     * events that follow it unreadable to those decoders, up to the end of the epoch or of the whole
+     * file.
      * Existing version 5 files can still be read by {@link KryoDecoder}, which no longer has that
      * flaw. Decoders that predate version 6 cannot read the files written instead: upgrade them
      * before or together with the writers.

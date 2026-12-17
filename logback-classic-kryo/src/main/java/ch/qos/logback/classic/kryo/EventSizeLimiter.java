@@ -80,11 +80,15 @@ class EventSizeLimiter {
     /** Per throwable. The same as the JVM's default maximum. */
     static final int MAX_STACK_FRAMES = 1024;
     /** Per throwable. */
-    static final int MAX_SUPPRESSED = 8;
+    static final int MAX_SUPPRESSED = 2;
     /** The event's throwable is at depth 1, its cause and suppressed exceptions at depth 2. */
-    static final int MAX_THROWABLE_DEPTH = 8;
-    /** Per event: the limits on depth and on suppressed exceptions still allow millions. */
-    static final int MAX_THROWABLES = 32;
+    static final int MAX_THROWABLE_DEPTH = 6;
+    /**
+     * Per event: the limits on depth and on suppressed exceptions still allow hundreds. It exceeds
+     * {@link #MAX_THROWABLE_DEPTH} so that a long chain of causes leaves room for some suppressed
+     * exceptions.
+     */
+    static final int MAX_THROWABLES = 8;
 
     private static final int MAX_OMITTED_KEYS_REPORTED = 5;
 
@@ -124,7 +128,7 @@ class EventSizeLimiter {
             warnCount("arguments", arguments.length, MAX_ARGUMENTS);
             result = Arrays.copyOf(arguments, MAX_ARGUMENTS, Object[].class);
         }
-        int cut = cutLength(result, MAX_ARGUMENTS_TOTAL, "arguments");
+        int cut = maxLengthPerString(result, MAX_ARGUMENTS_TOTAL, "arguments");
         if (cut == Integer.MAX_VALUE) {
             return result;
         }
@@ -155,7 +159,7 @@ class EventSizeLimiter {
             values[i] = LoggingEventKryoVO.safeObject(pair.value);
             changed |= values[i] != pair.value || isLonger(pair.key, MAX_KVP_KEY);
         }
-        int cut = cutLength(values, MAX_KVP_VALUES_TOTAL, "key-value pair values");
+        int cut = maxLengthPerString(values, MAX_KVP_VALUES_TOTAL, "key-value pair values");
         if (!changed && cut == Integer.MAX_VALUE) {
             return pairs;
         }
@@ -197,7 +201,7 @@ class EventSizeLimiter {
                         + " are kept. Omitted keys include " + omitted);
             }
         }
-        int cut = cutLength(kept.values().toArray(), MAX_MDC_VALUES_TOTAL, "MDC values");
+        int cut = maxLengthPerString(kept.values().toArray(), MAX_MDC_VALUES_TOTAL, "MDC values");
         if (cut == Integer.MAX_VALUE) {
             return kept;
         }
@@ -343,10 +347,12 @@ class EventSizeLimiter {
     }
 
     /**
-     * Returns the length to which the strings among {@code values} must be cut for their total
-     * length not to exceed {@code max}, or {@link Integer#MAX_VALUE} if it does not.
+     * Returns the maximum length to apply to each of the strings among {@code values}, so that
+     * their total length does not exceed {@code max}. Strings longer than the returned length are
+     * to be truncated to it, the others are to be left as is. Returns {@link Integer#MAX_VALUE}
+     * if the total is already within {@code max}.
      */
-    private int cutLength(Object[] values, int max, String field) {
+    private int maxLengthPerString(Object[] values, int max, String field) {
         long total = 0;
         int strings = 0;
         for (Object value : values) {

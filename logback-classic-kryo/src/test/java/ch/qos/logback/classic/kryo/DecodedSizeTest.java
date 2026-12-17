@@ -54,10 +54,12 @@ public class DecodedSizeTest {
     @Test
     public void messageLongerThanTheEncoderBufferIsDecodedWhole() throws IOException {
         StringBuilder json = new StringBuilder();
-        for (int i = 0; json.length() < 200_000; i++) {
+        for (int i = 0; json.length() < 80_000; i++) {
             json.append("{\"id\":").append(i).append(",\"status\":\"ACTIVE\"},");
         }
-        List<String> messages = List.of("before", "a".repeat(250_000), json.toString(), "b".repeat(300), "after");
+        // 3 bytes per char, hence exactly the most that the decoder accepts
+        String longest = "\u4e2d".repeat(EventSizeLimiter.MAX_MESSAGE);
+        List<String> messages = List.of("before", longest, json.toString(), "b".repeat(300), "after");
 
         List<String> decoded = new ArrayList<>();
         KryoDecoder.DecodeStats stats = newDecoder(encode(messages))
