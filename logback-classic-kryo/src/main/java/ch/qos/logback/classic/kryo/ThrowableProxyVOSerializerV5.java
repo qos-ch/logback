@@ -23,6 +23,9 @@ import com.esotericsoftware.kryo.kryo5.io.Input;
 import com.esotericsoftware.kryo.kryo5.io.Output;
 import com.esotericsoftware.kryo.kryo5.minlog.Log;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class ThrowableProxyVOSerializerV5 extends Serializer<ThrowableProxyVO> {
     private final BasicStringSerializer classNameSerializer;
     private final BasicStringSerializer messageSerializer;
@@ -97,10 +100,12 @@ public class ThrowableProxyVOSerializerV5 extends Serializer<ThrowableProxyVO> {
         int suppressedLength = input.readVarInt(true);
         IThrowableProxy[] suppressed = null;
         if (suppressedLength >= 0) {
-            suppressed = new IThrowableProxy[suppressedLength];
+            // not allocated up front, see ArgumentArraySerializerV5#read
+            List<IThrowableProxy> list = new ArrayList<>();
             for (int i = 0; i < suppressedLength; i++) {
-                suppressed[i] = kryo.readObject(input, ThrowableProxyVO.class, this);
+                list.add(kryo.readObject(input, ThrowableProxyVO.class, this));
             }
+            suppressed = list.toArray(new IThrowableProxy[0]);
         }
 
         boolean cyclic = input.readBoolean();
@@ -135,11 +140,12 @@ public class ThrowableProxyVOSerializerV5 extends Serializer<ThrowableProxyVO> {
         if (length < 0) {
             return null;
         }
-        StackTraceElementProxy[] steps = new StackTraceElementProxy[length];
+        // not allocated up front, see ArgumentArraySerializerV5#read
+        List<StackTraceElementProxy> steps = new ArrayList<>();
         for (int i = 0; i < length; i++) {
-            steps[i] = kryo.readObject(input, StackTraceElementProxy.class, stackTraceElementProxySerializerV5);
+            steps.add(kryo.readObject(input, StackTraceElementProxy.class, stackTraceElementProxySerializerV5));
         }
-        return steps;
+        return steps.toArray(new StackTraceElementProxy[0]);
     }
 
     private static ThrowableProxyVO asThrowableProxyVO(IThrowableProxy proxy) {

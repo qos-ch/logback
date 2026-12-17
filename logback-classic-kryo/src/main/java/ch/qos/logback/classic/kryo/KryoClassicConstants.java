@@ -18,6 +18,14 @@ public class KryoClassicConstants {
 
     public static final int DEFAULT_MAX_EVENTS_BEFORE_RESET = 8*1024;
 
+    /**
+     * Most bytes to which a decoder expands a compressed string; an event with a longer one is
+     * treated as damaged. The longest string that {@link EventSizeLimiter} lets through takes at
+     * most 96 KiB: the rest is room for raising its limits without breaking existing decoders,
+     * and for most files written before these limits existed.
+     */
+    static final int MAX_DECOMPRESSED_STRING_SIZE = 256 * 1024;
+
     /** Magic identifying a Kryo event stream. */
     public static final byte[] STREAM_MAGIC = { 'S', 'T', 'W', 'D' };
 

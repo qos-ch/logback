@@ -52,13 +52,8 @@ public class MultiEventCompressedStringSerializer extends SerializerBase<String>
 
     private static final int DEFLATE_BUF = 512;
 
-    /**
-     * Most bytes one record may hold: the 4-byte length prefix plus a string the encoder wrote
-     * into a buffer of {@link KryoEncoder#MAX_BUFFER_SIZE} bytes, which is also the longest
-     * EVENT frame {@link KryoDecoder} accepts. A chunk that expands past this is damage, not a
-     * string.
-     */
-    static final int MAX_RECORD_SIZE = 4 + KryoEncoder.MAX_BUFFER_SIZE;
+    /** Most bytes one record may hold: the 4-byte length prefix plus a string. */
+    static final int MAX_RECORD_SIZE = 4 + KryoClassicConstants.MAX_DECOMPRESSED_STRING_SIZE;
 
     /** Accumulated (uncompressed UTF-8 size − compressed chunk size) for logging/metrics. */
     private int totalGain = 0;
@@ -147,14 +142,12 @@ public class MultiEventCompressedStringSerializer extends SerializerBase<String>
         byte[] chunk = input.readBytes(chunkLength);
         ensureReadPipeline();
         inflater.setInput(chunk);
-        int produced = 0;
         while (!inflater.needsInput()) {
             int n = inflater.inflate(inflateBuf);
             if (n <= 0) {
                 break;
             }
-            produced += n;
-            if (produced > MAX_RECORD_SIZE) {
+            if (inflated.size() + n > MAX_RECORD_SIZE) {
                 inflated.reset();
                 throw new IOException("Deflate chunk expands beyond " + MAX_RECORD_SIZE + " bytes");
             }
@@ -169,7 +162,7 @@ public class MultiEventCompressedStringSerializer extends SerializerBase<String>
                 | ((all[1] & 0xff) << 16)
                 | ((all[2] & 0xff) << 8)
                 | (all[3] & 0xff);
-        if (utf8Length < 0 || all.length < 4 + utf8Length) {
+        if (utf8Length < 0 || utf8Length > all.length - 4) {
             throw new IOException("Truncated UTF-8 payload: expected " + utf8Length
                     + " bytes, got " + Math.max(0, all.length - 4));
         }

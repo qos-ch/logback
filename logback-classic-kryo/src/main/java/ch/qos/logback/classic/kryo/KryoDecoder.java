@@ -655,7 +655,7 @@ public class KryoDecoder {
         LoggingEventKryoVO event;
         long decodeStart = System.nanoTime();
         try {
-            Input payloadInput = new Input(payload);
+            Input payloadInput = new EventInput(payload);
             event = kryo.readObject(payloadInput, LoggingEventKryoVO.class);
             if (payloadInput.position() != payload.length) {
                 throw new KryoException("EVENT payload has " + (payload.length - payloadInput.position())
@@ -679,6 +679,34 @@ public class KryoDecoder {
             stopRequested = true;
         }
         return true;
+    }
+
+    /**
+     * Input holding a whole event. {@link Input#readString()} allocates memory for the length
+     * announced by a non-ASCII string before reading it: a bogus length could cause an
+     * OutOfMemoryError.
+     */
+    static final class EventInput extends Input {
+
+        EventInput(byte[] event) {
+            super(event);
+        }
+
+        @Override
+        public String readString() {
+            // the flag tells a length from an ASCII string, which has none
+            if (readVarIntFlag()) {
+                int start = position;
+                int length = readVarIntFlag(true) - 1; // 0 stands for null
+                // a character takes at least one byte
+                if (length > limit - position) {
+                    throw new KryoException("String of " + length + " characters exceeds the " + (limit - position)
+                            + " bytes left in the event");
+                }
+                position = start;
+            }
+            return super.readString();
+        }
     }
 
     /** @return length, or -1 on EOF/overflow */

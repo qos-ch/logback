@@ -18,6 +18,9 @@ import com.esotericsoftware.kryo.kryo5.Serializer;
 import com.esotericsoftware.kryo.kryo5.io.Input;
 import com.esotericsoftware.kryo.kryo5.io.Output;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * V5 serializer for message argument arrays ({@code Object[]}).
  *
@@ -80,10 +83,14 @@ public class ArgumentArraySerializerV5 extends Serializer<Object[]> {
     @Override
     public Object[] read(Kryo kryo, Input input, Class<? extends Object[]> type) {
         int length = input.readVarInt(true);
-        Object[] arguments = new Object[length];
+        // Do not allocate "length" elements up front: a bogus length, from a damaged or crafted
+        // stream, could cause an OutOfMemoryError, which KryoDecoder does not handle. As each
+        // element takes at least one byte, the loop instead runs out of input and throws a
+        // KryoException, from which the decoder recovers.
+        List<Object> arguments = new ArrayList<>();
         for (int i = 0; i < length; i++) {
-            arguments[i] = SafeObjectCodec.read(kryo, input, stringSerializer);
+            arguments.add(SafeObjectCodec.read(kryo, input, stringSerializer));
         }
-        return arguments;
+        return arguments.toArray();
     }
 }

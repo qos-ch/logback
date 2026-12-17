@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.util.zip.Deflater;
 
+import static ch.qos.logback.classic.kryo.KryoClassicConstants.MAX_DECOMPRESSED_STRING_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -149,9 +150,15 @@ public class MultiEventStringSerializerTest {
     }
 
     @Test
-    public void chunkExpandingBeyondOneRecordIsRejected() {
-        // a chunk of a few hundred bytes inflating to more than one record can hold
-        byte[] record = compressedRecord(deflateChunk(KryoEncoder.MAX_BUFFER_SIZE + 1));
+    public void stringLongerThanAnEventFrameRoundTrips() {
+        // only the compressed size is limited by the encoder's buffer
+        String[] records = { "before".repeat(100), "a".repeat(MAX_DECOMPRESSED_STRING_SIZE), "after".repeat(100) };
+        assertThat(writeThenReadAll(records)).containsExactly(records);
+    }
+
+    @Test
+    public void chunkExpandingBeyondTheLimitIsRejected() {
+        byte[] record = compressedRecord(deflateChunk(MAX_DECOMPRESSED_STRING_SIZE + 1));
         assertThat(record.length).isLessThan(1024);
 
         MultiEventCompressedStringSerializer reader = new MultiEventCompressedStringSerializer(256);

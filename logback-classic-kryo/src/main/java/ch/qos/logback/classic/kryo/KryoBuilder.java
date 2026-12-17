@@ -17,10 +17,12 @@ import ch.qos.logback.classic.spi.LoggerContextVO;
 import com.esotericsoftware.kryo.kryo5.Kryo;
 import com.esotericsoftware.kryo.kryo5.Serializer;
 import com.esotericsoftware.kryo.kryo5.io.Input;
+import com.esotericsoftware.kryo.kryo5.serializers.CollectionSerializer;
 import com.esotericsoftware.kryo.kryo5.serializers.MapSerializer;
 import com.esotericsoftware.kryo.kryo5.util.MapReferenceResolver;
 import org.slf4j.event.KeyValuePair;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -120,7 +122,14 @@ public class KryoBuilder {
         kryo.register(Object[].class);
 
         kryo.register(StackTraceElement[].class);
-        kryo.register(java.util.ArrayList.class);
+        // used for marker lists; same format as kryo's default serializer for ArrayList
+        kryo.register(ArrayList.class, new CollectionSerializer<ArrayList<?>>() {
+            @Override
+            protected ArrayList<?> create(Kryo kryo, Input input, Class<? extends ArrayList<?>> type, int size) {
+                // not sized up front, see ArgumentArraySerializerV5#read
+                return new ArrayList<>();
+            }
+        });
 
         // events are written with explicit serializers, the registration only reserves the class id.
         // Avoid the default FieldSerializer which requires reflective access to ch.qos.logback.classic.spi
