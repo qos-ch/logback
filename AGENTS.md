@@ -25,6 +25,9 @@
 - If you suspect a typo in the instructions, ask for clarifications
   before proceeding.
 
+- Do not implement any new features or change existing features unless  
+  explicitly asked to do so.
+
 Follow these rules at all times.
 
 - Maven can be located via the value of the $MAVEN_HOME environment variable. 

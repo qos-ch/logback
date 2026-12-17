@@ -13,6 +13,8 @@
  */
 package ch.qos.logback.classic.kryo;
 
+import com.esotericsoftware.kryo.kryo5.Kryo;
+import com.esotericsoftware.kryo.kryo5.io.Input;
 import com.esotericsoftware.kryo.kryo5.serializers.CollectionSerializer;
 import org.slf4j.event.KeyValuePair;
 
@@ -34,6 +36,13 @@ public class KeyValuePairCollectionSerializerV5 extends CollectionSerializer<Arr
         this.keyValuePairSerializer = keyValuePairSerializer;
         setElementClass(KeyValuePair.class, keyValuePairSerializer);
         setElementsCanBeNull(true);
+    }
+
+    @Override
+    protected ArrayList<KeyValuePair> create(Kryo kryo, Input input, Class<? extends ArrayList<KeyValuePair>> type,
+                                             int size) {
+        // not sized up front, see ArgumentArraySerializerV5#read
+        return new ArrayList<>();
     }
 
     public KeyValuePairSerializerV5 getElementSerializerV5() {

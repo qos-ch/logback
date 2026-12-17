@@ -233,11 +233,12 @@ public class LoggingEventKryoVOSerializerV5 extends Serializer<LoggingEventKryoV
 
     public StackTraceElement[] readCallerData(Kryo kryo, Input input) {
         int length = input.readVarInt(true);
-        StackTraceElement[] callerData = new StackTraceElement[length];
+        // not allocated up front, see ArgumentArraySerializerV5#read
+        List<StackTraceElement> callerData = new ArrayList<>();
         for (int i = 0; i < length; i++) {
-            callerData[i] = kryo.readObject(input, StackTraceElement.class, stackTraceElementSerializer);
+            callerData.add(kryo.readObject(input, StackTraceElement.class, stackTraceElementSerializer));
         }
-        return callerData;
+        return callerData.toArray(new StackTraceElement[0]);
     }
 
     /**

@@ -42,6 +42,7 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
     };
 
     static int MAX_BUFFER_SIZE = 1024 * 64;
+    private static final byte[] NO_BYTES = new byte[0];
 
     static final String STREAM_VERSION_5_WARNING = "Stream version " + STREAM_VERSION_5
             + " is deprecated and no longer written: its frames are poorly protected against damage, and"
@@ -59,6 +60,11 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
     boolean streamVersionExplicitlySet = false;
 
     int eventsInEpoch;
+    /**
+     * True if an event could not be encoded: the epoch must end before the next event, see
+     * {@link #abandonEpoch()}.
+     */
+    boolean epochAbandoned = false;
     int maxEventsBeforeReset = DEFAULT_MAX_EVENTS_BEFORE_RESET;
 
     /** Source of the per-header CRC seed of version 6 streams; replaceable in tests. */
@@ -71,6 +77,10 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
      * Version 5 files must still be decodable, and tests need encoders that produce them.
      */
     boolean allowStreamVersion5ForTesting = false;
+
+    private final EventSizeLimiter sizeLimiter = new EventSizeLimiter(this::addWarn);
+    /** Tests only: if false, writes strings of any size, as encoders before 1.6.9 did. */
+    boolean limitSizes = true;
 
     @Override
     public void start() {
@@ -94,6 +104,7 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
             return;
         }
         this.eventsInEpoch = 0;
+        this.epochAbandoned = false;
         super.start();
     }
 
@@ -191,6 +202,9 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
     @Override
     synchronized public byte[] encode(ILoggingEvent loggingEvent) {
         LoggingEventKryoVO loggerEventKryoVO = new LoggingEventKryoVO(loggingEvent);
+        if (limitSizes && serializerType == SerializerType.Custom) {
+            sizeLimiter.limit(loggerEventKryoVO);
+        }
         if (!isFramed()) {
             output.setPosition(0);
             kryo.writeObject(output, loggerEventKryoVO);
@@ -199,9 +213,19 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
         }
 
         int reserved = isV6() ? StreamFrameV6.MAX_PREFIX : StreamFrameV5.MAX_PREFIX;
-        output.setPosition(reserved);
-        kryo.writeObject(output, loggerEventKryoVO);
-        output.flush();
+        boolean written = false;
+        try {
+            output.setPosition(reserved);
+            kryo.writeObject(output, loggerEventKryoVO);
+            output.flush();
+            written = true;
+        } finally {
+            if (!written) {
+                abandonEpoch();
+            }
+        }
+        // before the prefix, whose CRC depends on the seed of the new header
+        byte[] epochChange = epochAbandoned ? changeEpoch() : NO_BYTES;
         int payloadLen = output.position() - reserved;
         int prefixLen = isV6()
                 ? StreamFrameV6.writeEventPrefix(buffer, reserved, payloadLen, crcSeed)
@@ -209,17 +233,44 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
         int start = reserved - prefixLen;
         int framedLen = prefixLen + payloadLen;
         eventsInEpoch++;
+        byte[] frame = copyOf(buffer, start, framedLen);
         if (eventsInEpoch < maxEventsBeforeReset) {
-            return copyOf(buffer, start, framedLen);
+            return concat(epochChange, frame);
         }
+        byte[] out = concat(epochChange, concat(frame, changeEpoch()));
+        resetEpoch();
+        return out;
+    }
+
+    /** Returns the CLOSE of the current epoch and the HEADER of the next one. */
+    private byte[] changeEpoch() {
         // the CLOSE belongs to the ending epoch: compute it before headerBytes() draws a new seed
         byte[] close = closeCode();
         byte[] header = headerBytes();
-        byte[] out = new byte[framedLen + close.length + header.length];
-        System.arraycopy(buffer, start, out, 0, framedLen);
-        System.arraycopy(close, 0, out, framedLen, close.length);
-        System.arraycopy(header, 0, out, framedLen + close.length, header.length);
-        resetEpoch();
+        eventsInEpoch = 0;
+        epochAbandoned = false;
+        return concat(close, header);
+    }
+
+    /**
+     * Called when an event could not be encoded, typically because it does not fit in
+     * {@link #buffer}. Nothing of it was output, but the deflate stream and the id caches of
+     * {@link #kryo} have already changed, so that a decoder could not follow them any more. Hence
+     * the next event starts with new serializers, in a new epoch. Only the failed event is lost.
+     */
+    private void abandonEpoch() {
+        kryo = makeFreshKryo();
+        // an epoch without events needs no replacement: its header still applies
+        epochAbandoned = eventsInEpoch > 0;
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        if (a.length == 0) {
+            return b;
+        }
+        byte[] out = new byte[a.length + b.length];
+        System.arraycopy(a, 0, out, 0, a.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
         return out;
     }
 
@@ -242,6 +293,7 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
 
     private void resetEpoch() {
         eventsInEpoch = 0;
+        epochAbandoned = false;
         kryo = makeFreshKryo();
         if (kryo == null) {
             addError("Kryo serializer is null");

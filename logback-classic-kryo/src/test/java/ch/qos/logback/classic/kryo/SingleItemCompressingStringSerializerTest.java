@@ -23,6 +23,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.zip.GZIPOutputStream;
 
+import static ch.qos.logback.classic.kryo.KryoClassicConstants.MAX_DECOMPRESSED_STRING_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -61,15 +62,20 @@ public class SingleItemCompressingStringSerializerTest {
     }
 
     @Test
-    public void memberExpandingBeyondTheFrameLimitIsRejected() throws IOException {
-        // a gzip member of a few hundred bytes inflating to more than an event frame can hold
-        byte[] record = compressedRecord(gzipZeros(KryoEncoder.MAX_BUFFER_SIZE + 1));
+    public void stringLongerThanAnEventFrameRoundTrips() {
+        // only the compressed size is limited by the encoder's buffer
+        String value = "a".repeat(MAX_DECOMPRESSED_STRING_SIZE);
+        assertThat(writeThenRead(value)).isEqualTo(value);
+    }
+
+    @Test
+    public void memberExpandingBeyondTheLimitIsRejected() throws IOException {
+        byte[] record = compressedRecord(gzipZeros(MAX_DECOMPRESSED_STRING_SIZE + 1));
         assertThat(record.length).isLessThan(1024);
 
         SingleItemCompressingStringSerializer reader = new SingleItemCompressingStringSerializer(256);
         assertThatThrownBy(() -> reader.read(kryo, new Input(record), String.class))
-                .hasRootCauseMessage("Gzip member expands beyond "
-                        + SingleItemCompressingStringSerializer.MAX_DECOMPRESSED_SIZE + " bytes");
+                .hasRootCauseMessage("Gzip member expands beyond " + MAX_DECOMPRESSED_STRING_SIZE + " bytes");
     }
 
     @Test
