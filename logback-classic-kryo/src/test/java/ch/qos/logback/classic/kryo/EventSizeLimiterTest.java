@@ -38,7 +38,6 @@ import java.util.Map;
 import static ch.qos.logback.classic.kryo.EventSizeLimiter.*;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -222,14 +221,30 @@ public class EventSizeLimiterTest {
         for (IThrowableProxy p = limit(event("", t)).throwableProxyVO; p != null; p = p.getCause()) {
             messages.add(p.getMessage());
         }
-        assertEquals(List.of("level 1", "level 2", "level 3", "level 4", "level 5", "level 6", "level 7", "root"),
-                messages);
+        assertEquals(List.of("level 1", "level 2", "level 3", "level 4", "level 5", "root"), messages);
+    }
+
+    @Test
+    public void longCauseChainLeavesRoomForSuppressedExceptions() {
+        Throwable t = new Exception("root");
+        for (int i = 19; i >= 1; i--) {
+            t = new Exception("level " + i, t);
+        }
+        t.addSuppressed(new Exception("s0"));
+        t.addSuppressed(new Exception("s1"));
+        IThrowableProxy limited = limit(event("", t)).throwableProxyVO;
+        assertEquals(2, limited.getSuppressed().length);
+        assertEquals("s0", limited.getSuppressed()[0].getMessage());
+        assertEquals("s1", limited.getSuppressed()[1].getMessage());
+        assertEquals(MAX_THROWABLES, count(limited));
     }
 
     @Test
     public void suppressedExceptions() {
-        Throwable top = new Exception("top", new Exception("cause"));
+        Throwable cause = new Exception("cause");
+        Throwable top = new Exception("top", cause);
         for (int i = 0; i < 20; i++) {
+            cause.addSuppressed(new Exception("c" + i));
             Throwable suppressed = new Exception("s" + i);
             for (int j = 0; j < 20; j++) {
                 suppressed.addSuppressed(new Exception("s" + i + "." + j));
@@ -237,10 +252,11 @@ public class EventSizeLimiterTest {
             top.addSuppressed(suppressed);
         }
         IThrowableProxy limited = limit(event("", top)).throwableProxyVO;
-        assertNotNull(limited.getCause());
-        // 1 + 1 cause + 3 * (1 + 8) = 29, then one suppressed exception with 2 of its own
-        assertEquals(4, limited.getSuppressed().length);
+        // top, cause with 2 suppressed, s0 with 2 of its own: 7, which leaves room for s1 alone
+        assertEquals(MAX_SUPPRESSED, limited.getCause().getSuppressed().length);
+        assertEquals(MAX_SUPPRESSED, limited.getSuppressed().length);
         assertEquals(MAX_SUPPRESSED, limited.getSuppressed()[0].getSuppressed().length);
+        assertEquals(0, limited.getSuppressed()[1].getSuppressed().length);
         assertEquals(MAX_THROWABLES, count(limited));
     }
 
