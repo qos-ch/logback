@@ -41,6 +41,7 @@ public class KeyValuePairCollectionSerializerV5 extends CollectionSerializer<Arr
     @Override
     protected ArrayList<KeyValuePair> create(Kryo kryo, Input input, Class<? extends ArrayList<KeyValuePair>> type,
                                              int size) {
+        KryoDecoder.EventInput.checkCollectionLength(input, size);
         // not sized up front, see ArgumentArraySerializerV5#read
         return new ArrayList<>();
     }

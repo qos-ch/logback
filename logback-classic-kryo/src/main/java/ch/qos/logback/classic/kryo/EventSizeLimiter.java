@@ -42,6 +42,9 @@ import java.util.function.Consumer;
  * the smaller ones are kept whole, whatever their order. Otherwise, a user inadvertently logging
  * a large value, say a request body, would lose the values next to it.
  *
+ * <p>{@link KryoDecoder} uses this class as well, to drop the version 6 events which exceed a limit.
+ * Hence, if a limit is raised, decoders already released drop the events beyond their own limit.
+ *
  * <p>There is no limit on the total size of an event, which may thus still not fit in the
  * encoder's buffer.
  *
@@ -422,7 +425,7 @@ class EventSizeLimiter {
     private void warn(String field, String problem) {
         if (warned.add(field)) {
             warner.accept("Event of logger [" + loggerName + "] exceeds a size limit, " + field + ": " + problem
-                    + ". Further occurrences for this field will not be reported.");
+                    + ".");
         }
     }
 }

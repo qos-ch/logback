@@ -134,6 +134,7 @@ public class KryoEncoderTest {
 
     void verify(String filename, List<LoggingEventKryoVO> witnessList, KryoEncoder.SerializerType serializerType, byte streamVersion) throws IOException {
         KryoDecoder decoder = new KryoDecoder(new File(filename));
+        decoder.setTrustedSource(serializerType == KryoEncoder.SerializerType.Vanilla);
         assertEquals(serializerType, decoder.getSerializerType());
         assertEquals(streamVersion, decoder.getStreamVersion());
         List<LoggingEventKryoVO> list =  decoder.decodeAsList();

@@ -137,7 +137,7 @@ public class EpochSeekTest {
             // only the epoch's events, stopping early
             int to = Math.min(from + EPOCH_SIZE, EVENT_COUNT);
             List<LoggingEventKryoVO> some = new ArrayList<>();
-            KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.acceptV5(new KryoDecoder(file, epoch.offset)).decodeWhile(event -> {
+            KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.trusted(new KryoDecoder(file, epoch.offset)).decodeWhile(event -> {
                 some.add(event);
                 return some.size() < to - from;
             });
@@ -178,7 +178,7 @@ public class EpochSeekTest {
                 return 0;
             }
         };
-        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(in));
+        KryoDecoder decoder = KryoDecoderTestUtil.trusted(new KryoDecoder(in));
         List<Epoch> epochs = new ArrayList<>();
         decoder.setEpochListener((offset, firstOrdinal) -> epochs.add(new Epoch(offset, firstOrdinal)));
         List<LoggingEventKryoVO> events = new ArrayList<>();
@@ -321,7 +321,7 @@ public class EpochSeekTest {
         File file = write(framedStream(), "throwing.kryo");
         KryoException thrown = new KryoException("from the consumer");
         KryoException caught = assertThrows(KryoException.class,
-                () -> KryoDecoderTestUtil.acceptV5(new KryoDecoder(file)).decodeWithConsumer(event -> {
+                () -> KryoDecoderTestUtil.trusted(new KryoDecoder(file)).decodeWithConsumer(event -> {
                     throw thrown;
                 }));
         assertSame(thrown, caught);
@@ -372,7 +372,7 @@ public class EpochSeekTest {
 
     private static Decoded decode(File file, long offset) throws IOException {
         Decoded decoded = new Decoded();
-        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(file, offset));
+        KryoDecoder decoder = KryoDecoderTestUtil.trusted(new KryoDecoder(file, offset));
         decoder.setEpochListener((o, firstOrdinal) -> decoded.epochs.add(new Epoch(o, firstOrdinal)));
         decoded.stats = decoder.decodeWithConsumer(decoded.events::add);
         return decoded;

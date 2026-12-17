@@ -28,6 +28,13 @@ public class KryoClassicConstants {
      */
     static final int MAX_DECOMPRESSED_STRING_SIZE = ReusableUtf8.MAX_BYTES_PER_CHAR * EventSizeLimiter.MAX_MESSAGE;
 
+    /**
+     * Most throwables nested in one another that a decoder reads, lest a crafted event overflow
+     * the stack. Far more than any plausible chain of causes: encoders before 1.6.9 had no limit.
+     * For version 6 streams, {@link EventSizeLimiter#MAX_THROWABLE_DEPTH} applies as well.
+     */
+    static final int MAX_NESTED_THROWABLES = 64;
+
     /** Magic identifying a Kryo event stream. */
     public static final byte[] STREAM_MAGIC = { 'S', 'T', 'W', 'D' };
 

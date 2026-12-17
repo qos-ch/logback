@@ -112,6 +112,7 @@ public class MDCPropertyMapSerializer extends SerializerBase<Map<String, String>
     @Override
     protected Map<String, String> readNewEntry(Kryo kryo, Input input) {
         int size = input.readVarInt(true);
+        KryoDecoder.EventInput.checkCollectionLength(input, size);
         // not sized up front, see ArgumentArraySerializerV5#read
         HashMap<String, String> map = new HashMap<>();
         for (int i = 0; i < size; i++) {

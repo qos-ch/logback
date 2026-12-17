@@ -15,8 +15,10 @@ package ch.qos.logback.classic.kryo;
 
 import ch.qos.logback.classic.spi.LoggerContextVO;
 import com.esotericsoftware.kryo.kryo5.Kryo;
+import com.esotericsoftware.kryo.kryo5.KryoException;
 import com.esotericsoftware.kryo.kryo5.Serializer;
 import com.esotericsoftware.kryo.kryo5.io.Input;
+import com.esotericsoftware.kryo.kryo5.io.Output;
 import com.esotericsoftware.kryo.kryo5.serializers.CollectionSerializer;
 import com.esotericsoftware.kryo.kryo5.serializers.MapSerializer;
 import com.esotericsoftware.kryo.kryo5.util.MapReferenceResolver;
@@ -119,29 +121,56 @@ public class KryoBuilder {
         kryo.setReferences(false);
 
         kryo.register(LoggingEventKryoVO.class, eventSerializer);
-        kryo.register(Object[].class);
+        kryo.register(Object[].class, new ReservedIdSerializer());
 
-        kryo.register(StackTraceElement[].class);
+        kryo.register(StackTraceElement[].class, new ReservedIdSerializer());
         // used for marker lists; same format as kryo's default serializer for ArrayList
         kryo.register(ArrayList.class, new CollectionSerializer<ArrayList<?>>() {
             @Override
             protected ArrayList<?> create(Kryo kryo, Input input, Class<? extends ArrayList<?>> type, int size) {
+                // in particular, a list of nulls takes the same few bytes whatever its length
+                KryoDecoder.EventInput.checkCollectionLength(input, size);
                 // not sized up front, see ArgumentArraySerializerV5#read
                 return new ArrayList<>();
             }
         });
 
-        // events are written with explicit serializers, the registration only reserves the class id.
-        // Avoid the default FieldSerializer which requires reflective access to ch.qos.logback.classic.spi
-        kryo.register(ch.qos.logback.classic.spi.ThrowableProxyVO.class, new VanillaThrowableProxyVOSerializer());
-        kryo.register(ch.qos.logback.classic.spi.IThrowableProxy[].class);
+        kryo.register(ch.qos.logback.classic.spi.ThrowableProxyVO.class, new ReservedIdSerializer());
+        kryo.register(ch.qos.logback.classic.spi.IThrowableProxy[].class, new ReservedIdSerializer());
         kryo.register(org.slf4j.helpers.BasicMarker.class, new BasicMarkerSerializer());
-        kryo.register(KeyValuePair.class, new KeyValuePairSerializer());
-        kryo.register(java.util.concurrent.CopyOnWriteArrayList.class);
-        kryo.register(ch.qos.logback.classic.spi.StackTraceElementProxy[].class);
+        kryo.register(KeyValuePair.class, new ReservedIdSerializer());
+        kryo.register(java.util.concurrent.CopyOnWriteArrayList.class, new ReservedIdSerializer());
+        kryo.register(ch.qos.logback.classic.spi.StackTraceElementProxy[].class, new ReservedIdSerializer());
 
-        kryo.register(java.util.HashMap.class);
+        // used for the properties of the logger context; same format as kryo's default serializer for HashMap
+        kryo.register(HashMap.class, new MapSerializer<HashMap<?, ?>>() {
+            @Override
+            protected HashMap<?, ?> create(Kryo kryo, Input input, Class<? extends HashMap<?, ?>> type, int size) {
+                KryoDecoder.EventInput.checkCollectionLength(input, size);
+                // not sized up front, see ArgumentArraySerializerV5#read
+                return new HashMap<>();
+            }
+        });
 
         return kryo;
+    }
+
+    /**
+     * For the classes which are registered only for the ids of those after them to remain the same.
+     * Events do not contain them, or contain them written by an explicit serializer. If the class
+     * id is found in a marker list or in the properties of the logger context, the stream is
+     * damaged or crafted, for example to have a huge array allocated.
+     */
+    private static class ReservedIdSerializer extends Serializer<Object> {
+
+        @Override
+        public void write(Kryo kryo, Output output, Object object) {
+            throw new KryoException("Unexpected object of " + object.getClass());
+        }
+
+        @Override
+        public Object read(Kryo kryo, Input input, Class<?> type) {
+            throw new KryoException("Unexpected object of " + type);
+        }
     }
 }

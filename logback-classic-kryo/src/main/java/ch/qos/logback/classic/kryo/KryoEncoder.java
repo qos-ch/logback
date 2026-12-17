@@ -34,7 +34,8 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
          * Kryo's default serializers, stream version 0, unframed. For internal use only, for
          * example as a baseline in tests and size comparisons. This format is not advertised or
          * documented for users, offers no resynchronisation after damage and no decoding from
-         * an epoch, and may change or be removed without notice.
+         * an epoch, and may change or be removed without notice. {@link KryoDecoder} refuses it
+         * unless {@link KryoDecoder#setTrustedSource(boolean)} is enabled.
          */
         Vanilla,
         /** Logback's own serializers, stream version 6, framed. The supported format. */
@@ -79,7 +80,8 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
      */
     boolean allowStreamVersion5ForTesting = false;
 
-    private final EventSizeLimiter sizeLimiter = new EventSizeLimiter(this::addWarn);
+    private final EventSizeLimiter sizeLimiter = new EventSizeLimiter(
+            problem -> addWarn(problem + " Further occurrences for this field will not be reported."));
     /** Tests only: if false, writes strings of any size, as encoders before 1.6.9 did. */
     boolean limitSizes = true;
 
@@ -157,9 +159,9 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
      * events that follow it unreadable to those decoders, up to the end of the epoch or of the whole
      * file.
      * Existing version 5 files can still be read by {@link KryoDecoder}, which no longer has that
-     * flaw, provided that {@link KryoDecoder#setAcceptStreamVersion5(boolean)} is enabled. Decoders
-     * that predate version 6 cannot read the files written instead: upgrade them before or together
-     * with the writers.
+     * flaw, provided that {@link KryoDecoder#setTrustedSource(boolean)} is enabled. Decoders that
+     * predate version 6 cannot read the files written instead: upgrade them before or together with
+     * the writers.
      */
     public void setStreamVersion(int streamVersion) {
         this.streamVersion = (byte) streamVersion;

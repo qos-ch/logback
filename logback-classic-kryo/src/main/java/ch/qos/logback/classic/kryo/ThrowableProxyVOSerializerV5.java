@@ -100,6 +100,7 @@ public class ThrowableProxyVOSerializerV5 extends Serializer<ThrowableProxyVO> {
         int suppressedLength = input.readVarInt(true);
         IThrowableProxy[] suppressed = null;
         if (suppressedLength >= 0) {
+            KryoDecoder.EventInput.checkCollectionLength(input, suppressedLength);
             // not allocated up front, see ArgumentArraySerializerV5#read
             List<IThrowableProxy> list = new ArrayList<>();
             for (int i = 0; i < suppressedLength; i++) {
@@ -140,6 +141,7 @@ public class ThrowableProxyVOSerializerV5 extends Serializer<ThrowableProxyVO> {
         if (length < 0) {
             return null;
         }
+        KryoDecoder.EventInput.checkCollectionLength(input, length);
         // not allocated up front, see ArgumentArraySerializerV5#read
         List<StackTraceElementProxy> steps = new ArrayList<>();
         for (int i = 0; i < length; i++) {

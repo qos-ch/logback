@@ -83,10 +83,11 @@ public class ArgumentArraySerializerV5 extends Serializer<Object[]> {
     @Override
     public Object[] read(Kryo kryo, Input input, Class<? extends Object[]> type) {
         int length = input.readVarInt(true);
-        // Do not allocate "length" elements up front: a bogus length, from a damaged or crafted
-        // stream, could cause an OutOfMemoryError, which KryoDecoder does not handle. As each
-        // element takes at least one byte, the loop instead runs out of input and throws a
-        // KryoException, from which the decoder recovers.
+        // A bogus length, from a damaged or crafted stream, could cause an OutOfMemoryError, which
+        // KryoDecoder does not handle. Hence the check, which throws a KryoException, from which
+        // the decoder recovers. For the same reason, do not allocate "length" elements up front:
+        // the check does not apply to all kinds of input.
+        KryoDecoder.EventInput.checkCollectionLength(input, length);
         List<Object> arguments = new ArrayList<>();
         for (int i = 0; i < length; i++) {
             arguments.add(SafeObjectCodec.read(kryo, input, stringSerializer));
