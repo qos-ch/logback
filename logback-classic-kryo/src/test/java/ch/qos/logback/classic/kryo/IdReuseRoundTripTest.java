@@ -125,7 +125,7 @@ public class IdReuseRoundTripTest {
         Files.write(path, out.toByteArray());
 
         List<LoggingEventKryoVO> actual = new ArrayList<>(EVENT_COUNT);
-        KryoDecoder.DecodeStats stats = new KryoDecoder(new File(path.toString())).decodeWithConsumer(actual::add);
+        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new File(path.toString()))).decodeWithConsumer(actual::add);
 
         assertEquals(EVENT_COUNT, actual.size());
         for (int i = 0; i < EVENT_COUNT; i++) {

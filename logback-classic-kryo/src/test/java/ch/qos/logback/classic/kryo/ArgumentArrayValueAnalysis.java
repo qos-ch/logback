@@ -49,7 +49,7 @@ public class ArgumentArrayValueAnalysis {
         }
         File file = new File(args[0]);
         Holder h = new Holder();
-        KryoDecoder decoder = new KryoDecoder(file);
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(file));
         KryoDecoder.DecodeStats stats = decoder.decodeWithConsumer(event -> consume(h, event));
         printReport(file, decoder, stats, h);
     }

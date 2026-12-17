@@ -150,7 +150,7 @@ public class EncodeFailureTest {
 
     private void assertDecoded(String... expected) throws IOException {
         out.write(encoder.footerBytes());
-        KryoDecoder decoder = new KryoDecoder(new ByteArrayInputStream(out.toByteArray()));
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(new ByteArrayInputStream(out.toByteArray())));
         decoder.setEpochListener((offset, firstOrdinal) -> epochs++);
         KryoDecoder.DecodeStats stats = decoder.decodeWithConsumer(e -> decoded.add(e.getMessage()));
         assertEquals(List.of(expected), decoded);

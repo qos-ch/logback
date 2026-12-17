@@ -217,11 +217,36 @@ public class StreamV6Test {
         byte[] bytes = out.toByteArray();
 
         List<LoggingEventKryoVO> actual = new ArrayList<>();
-        KryoDecoder.DecodeStats stats = new KryoDecoder(write(bytes, "v5-v6-v5.kryo"))
+        KryoDecoder.DecodeStats stats = KryoDecoderTestUtil.acceptV5(new KryoDecoder(write(bytes, "v5-v6-v5.kryo")))
                 .decodeWithConsumer(actual::add);
         assertEquals(expected, actual);
         assertEquals(0, stats.resyncCount());
         assertEquals(bytes.length, stats.bytesConsumed());
+    }
+
+    /** The events before the switch to version 5 are decoded, its header is not reported. */
+    @Test
+    public void laterV5SessionIsRefusedByDefault() throws IOException {
+        KryoEncoder v6 = newEncoder(STREAM_VERSION_6, null);
+        KryoEncoder v5 = newEncoder(STREAM_VERSION_5, null);
+        List<LoggingEventKryoVO> expected = new ArrayList<>();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(v6.headerBytes());
+        appendEvents(v6, 0, 3, expected, out);
+        out.write(v6.footerBytes());
+        int v6Length = out.size();
+        out.write(v5.headerBytes());
+        appendEvents(v5, 3, 3, new ArrayList<>(), out);
+
+        List<LoggingEventKryoVO> actual = new ArrayList<>();
+        List<Long> offsets = new ArrayList<>();
+        KryoDecoder decoder = new KryoDecoder(write(out.toByteArray(), "v6-v5.kryo"));
+        decoder.setEpochListener((offset, firstOrdinal) -> offsets.add(offset));
+        KryoDecoder.DecodeStats stats = decoder.decodeWithConsumer(actual::add);
+        assertEquals(expected, actual);
+        assertTrue(stats.truncated());
+        assertEquals(v6Length, stats.bytesConsumed());
+        assertEquals(List.of(0L), offsets);
     }
 
     /** A file cut inside its last event is reported as truncated. */

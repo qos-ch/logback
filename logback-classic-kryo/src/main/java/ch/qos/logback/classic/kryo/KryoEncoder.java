@@ -156,8 +156,9 @@ public class KryoEncoder extends EncoderBase<ILoggingEvent> {
      * events that follow it unreadable to those decoders, up to the end of the epoch or of the whole
      * file.
      * Existing version 5 files can still be read by {@link KryoDecoder}, which no longer has that
-     * flaw. Decoders that predate version 6 cannot read the files written instead: upgrade them
-     * before or together with the writers.
+     * flaw, provided that {@link KryoDecoder#setAcceptStreamVersion5(boolean)} is enabled. Decoders
+     * that predate version 6 cannot read the files written instead: upgrade them before or together
+     * with the writers.
      */
     public void setStreamVersion(int streamVersion) {
         this.streamVersion = (byte) streamVersion;

@@ -38,7 +38,7 @@ public class KyroDecodeCountApp {
         }
 
         long t0 = System.nanoTime();
-        KryoDecoder decoder = new KryoDecoder(file);
+        KryoDecoder decoder = KryoDecoderTestUtil.acceptV5(new KryoDecoder(file));
         KryoDecoder.DecodeStats stats = decoder.decodeWithConsumer(event -> {
         });
         long ns = System.nanoTime() - t0;
