@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 public class LoggerNameUtilTest {
 
     @Test
@@ -95,6 +97,21 @@ public class LoggerNameUtilTest {
 
         List<String> partList = LoggerNameUtil.computeNameParts("foo$Nested.bar");
         assertEquals(witnessList, partList);
+    }
+
+    @Test
+    public void foreignLoggerNameOfUsualLengthIsAccepted() {
+        assertTrue(LoggerNameUtil.isAcceptableForeignLoggerName("com.foo.Bar$Nested"));
+        assertTrue(LoggerNameUtil.isAcceptableForeignLoggerName(""));
+        assertTrue(LoggerNameUtil.isAcceptableForeignLoggerName(
+                "a".repeat(LoggerNameUtil.MAX_FOREIGN_LOGGER_NAME_LENGTH)));
+    }
+
+    @Test
+    public void foreignLoggerNameThatIsNullOrTooLongIsRefused() {
+        assertFalse(LoggerNameUtil.isAcceptableForeignLoggerName(null));
+        assertFalse(LoggerNameUtil.isAcceptableForeignLoggerName(
+                "a".repeat(LoggerNameUtil.MAX_FOREIGN_LOGGER_NAME_LENGTH + 1)));
     }
 
 }
