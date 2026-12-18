@@ -14,6 +14,7 @@
 package ch.qos.logback.core;
 
 import java.io.ByteArrayOutputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import ch.qos.logback.core.encoder.LayoutWrappingEncoder;
+import ch.qos.logback.core.encoder.NopEncoder;
 import ch.qos.logback.core.pattern.parser.SamplePatternLayout;
 
 public class OutputStreamAppenderTest {
@@ -33,6 +35,34 @@ public class OutputStreamAppenderTest {
 
     @AfterEach
     public void tearDown() throws Exception {
+    }
+
+    @Test
+    public void stopClosesOutputAndStopsEncoderWhenFooterThrows() {
+        var closed = new AtomicBoolean();
+        var failure = new IllegalStateException("footer failed");
+        var encoder = new NopEncoder<Object>() {
+            @Override
+            public byte[] footerBytes() {
+                throw failure;
+            }
+        };
+        var appender = new OutputStreamAppender<Object>();
+        appender.setContext(context);
+        encoder.start();
+        appender.setEncoder(encoder);
+        appender.setOutputStream(new ByteArrayOutputStream() {
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        });
+        appender.start();
+
+        Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, appender::stop));
+        Assertions.assertTrue(closed.get());
+        Assertions.assertFalse(appender.isStarted());
+        Assertions.assertFalse(encoder.isStarted());
     }
 
     @Test
