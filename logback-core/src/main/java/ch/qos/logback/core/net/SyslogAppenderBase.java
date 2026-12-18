@@ -18,7 +18,11 @@ import java.io.OutputStream;
 import java.net.PortUnreachableException;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 
 import ch.qos.logback.core.AppenderBase;
 import ch.qos.logback.core.CoreConstants;
@@ -110,10 +114,7 @@ public abstract class SyslogAppenderBase<E> extends AppenderBase<E> {
             if (msg == null) {
                 return;
             }
-            if (msg.length() > maxMessageSize) {
-                msg = msg.substring(0, maxMessageSize);
-            }
-            sos.write(msg.getBytes(charset));
+            sos.write(encodeWithinMaxMessageSize(msg));
             sos.flush();
             postProcess(eventObject, sos);
         } catch (PortUnreachableException pue) {
@@ -130,6 +131,38 @@ public abstract class SyslogAppenderBase<E> extends AppenderBase<E> {
 
     protected void postProcess(Object event, OutputStream sw) {
 
+    }
+
+    /**
+     * Encodes one syslog message with the configured charset, keeping at most
+     * {@link #getMaxMessageSize() maxMessageSize} bytes.
+     *
+     * <p>
+     * A datagram carries encoded bytes, so the limit is applied after encoding.
+     * Truncation falls on a character boundary, never inside a multi-byte
+     * character.
+     * </p>
+     *
+     * @param msg the message to encode, not null
+     * @return the encoded message, at most <b>maxMessageSize</b> bytes long
+     * @since 1.6.9
+     */
+    protected byte[] encodeWithinMaxMessageSize(String msg) {
+        byte[] bytes = msg.getBytes(charset);
+        if (bytes.length <= maxMessageSize) {
+            return bytes;
+        }
+
+        CharsetEncoder encoder = charset.newEncoder().onMalformedInput(CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(CodingErrorAction.REPLACE);
+        ByteBuffer out = ByteBuffer.allocate(maxMessageSize);
+        // the encoder stops on the last character which fits in out
+        encoder.encode(CharBuffer.wrap(msg), out, true);
+        encoder.flush(out);
+        out.flip();
+        byte[] truncated = new byte[out.remaining()];
+        out.get(truncated);
+        return truncated;
     }
 
     /**
@@ -255,10 +288,10 @@ public abstract class SyslogAppenderBase<E> extends AppenderBase<E> {
     }
 
     /**
-     * Maximum size for the syslog message (in characters); messages longer than
-     * this are truncated. The default value is 65400 (which is near the maximum for
-     * syslog-over-UDP). Note that the value is characters; the number of bytes may
-     * vary if non-ASCII characters are present.
+     * Maximum size for the syslog message, in bytes of its encoded form; messages
+     * longer than this are truncated on a character boundary. Left unset, it
+     * defaults to the send buffer size of the datagram socket, capped at 65000
+     * (which is near the maximum for syslog-over-UDP).
      */
     public void setMaxMessageSize(int maxMessageSize) {
         this.maxMessageSize = maxMessageSize;

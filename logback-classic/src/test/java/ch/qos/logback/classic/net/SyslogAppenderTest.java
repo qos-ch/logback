@@ -33,8 +33,10 @@ import ch.qos.logback.core.testUtil.RandomUtil;
 import ch.qos.logback.core.util.StatusPrinter;
 
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class SyslogAppenderTest {
@@ -214,6 +216,58 @@ public class SyslogAppenderTest {
         assertTrue(msg.startsWith(expected));
         String regex = SYSLOG_PREFIX_REGEX + "\\[" + threadName + "\\] " + loggerName + " " + logMsg;
         checkRegexMatch(msg, regex);
+    }
+
+    @Test
+    public void maxMessageSizeAppliesToEncodedBytes() throws Exception {
+        final int maxMessageSize = 200;
+        sa.setCharset(StandardCharsets.UTF_8);
+        sa.setMaxMessageSize(maxMessageSize);
+        setMockServerAndConfigure(1);
+
+        StringBuilder largeBuf = new StringBuilder();
+        for (int i = 0; i < maxMessageSize; i++) {
+            // 3 bytes once encoded as UTF-8
+            largeBuf.append('\u4f60');
+        }
+        logger.debug(largeBuf.toString());
+
+        mockServer.join(8000);
+        assertTrue(mockServer.isFinished());
+        assertEquals(1, mockServer.getMessageList().size());
+
+        byte[] received = mockServer.getMessageList().get(0);
+        assertTrue(received.length <= maxMessageSize,
+                "received " + received.length + " bytes for a maxMessageSize of " + maxMessageSize);
+
+        String msg = new String(received, StandardCharsets.UTF_8);
+        String expected = "<" + (SyslogConstants.LOG_MAIL + SyslogConstants.DEBUG_SEVERITY) + ">";
+        assertTrue(msg.startsWith(expected));
+        // truncation fell on a character boundary
+        assertFalse(msg.indexOf('\ufffd') != -1, "a multi-byte character was cut in half");
+    }
+
+    @Test
+    public void maxMessageSizeAppliesToThrowableFirstLine() throws Exception {
+        final int maxMessageSize = 200;
+        sa.setCharset(StandardCharsets.UTF_8);
+        sa.setMaxMessageSize(maxMessageSize);
+        setMockServerAndConfigure(2);
+
+        StringBuilder largeBuf = new StringBuilder();
+        for (int i = 0; i < maxMessageSize; i++) {
+            largeBuf.append('\u4f60');
+        }
+        logger.debug("hello", new Exception(largeBuf.toString()));
+
+        mockServer.join(8000);
+        assertTrue(mockServer.isFinished());
+        assertEquals(2, mockServer.getMessageList().size());
+
+        byte[] firstLine = mockServer.getMessageList().get(1);
+        assertTrue(firstLine.length <= maxMessageSize,
+                "received " + firstLine.length + " bytes for a maxMessageSize of " + maxMessageSize);
+        assertTrue(new String(firstLine, StandardCharsets.UTF_8).contains(Exception.class.getName()));
     }
 
     @Test
