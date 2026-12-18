@@ -94,7 +94,7 @@ public class SyslogAppender extends SyslogAppenderBase<ILoggingEvent> {
                 for (StackTraceElementProxy step : stepArray) {
                     StringBuilder sb = new StringBuilder();
                     sb.append(stackTracePrefix).append(step);
-                    sw.write(sb.toString().getBytes());
+                    sw.write(encodeWithinMaxMessageSize(sb.toString()));
                     sw.flush();
                 }
             } catch (IOException e) {
@@ -113,7 +113,7 @@ public class SyslogAppender extends SyslogAppenderBase<ILoggingEvent> {
             sb.append(CoreConstants.CAUSED_BY);
         }
         sb.append(tp.getClassName()).append(": ").append(tp.getMessage());
-        sw.write(sb.toString().getBytes());
+        sw.write(encodeWithinMaxMessageSize(sb.toString()));
         sw.flush();
     }
 
