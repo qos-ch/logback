@@ -18,6 +18,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InvalidClassException;
+import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.lang.reflect.InvocationHandler;
@@ -87,6 +89,30 @@ public class HardenedObjectInputStreamTest {
             assertThrows(InvalidClassException.class, () -> inputStream.readObject());
         } finally {
             inputStream.close();
+        }
+    }
+
+    @Test
+    public void combinedFilterKeepsJvmWideRejection() throws IOException {
+        // stands in for a JVM-wide filter such as -Djdk.serialFilter=!ch.qos.logback.core.net.Innocent
+        ObjectInputFilter jvmWideFilter = ObjectInputFilter.Config.createFilter("!" + Innocent.class.getName());
+        ObjectInputFilter limitsFilter = ObjectInputFilter.Config.createFilter("maxdepth=16");
+        writeObject(oos, new Innocent());
+        assertRejected(HardenedObjectInputStream.combineFilters(limitsFilter, jvmWideFilter));
+    }
+
+    @Test
+    public void combinedFilterKeepsLimitsWhenJvmWideFilterAllows() throws IOException {
+        ObjectInputFilter jvmWideFilter = ObjectInputFilter.Config.createFilter("*");
+        ObjectInputFilter limitsFilter = ObjectInputFilter.Config.createFilter("maxdepth=16");
+        writeObject(oos, buildEvilHashset());
+        assertRejected(HardenedObjectInputStream.combineFilters(limitsFilter, jvmWideFilter));
+    }
+
+    private void assertRejected(ObjectInputFilter filter) throws IOException {
+        try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(bos.toByteArray()))) {
+            ois.setObjectInputFilter(filter);
+            assertThrows(InvalidClassException.class, () -> ois.readObject());
         }
     }
 
