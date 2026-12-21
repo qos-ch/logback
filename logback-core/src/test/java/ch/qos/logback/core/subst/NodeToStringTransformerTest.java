@@ -193,4 +193,23 @@ public class NodeToStringTransformerTest {
         NodeToStringTransformer nodeToStringTransformer = new NodeToStringTransformer(node, propertyContainer0);
         Assertions.assertEquals("a=", nodeToStringTransformer.transform());
     }
+
+    @Test
+    public void defaultValueEndingWithColon() throws ScanException {
+        Assertions.assertEquals("x:", transform("${undef:-x:}"));
+        Assertions.assertEquals(":", transform("${undef:-:}"));
+        Assertions.assertEquals("host:local", transform("${undef:-host:}${host}"));
+    }
+
+    @Test
+    public void defaultValueEndingWithDollar() throws ScanException {
+        Assertions.assertEquals("$", transform("${undef:-$}"));
+        Assertions.assertEquals("a$b", transform("${undef:-a$}b"));
+    }
+
+    @Test
+    public void dollarImmediatelyBeforeVariable() throws ScanException {
+        Assertions.assertEquals("$v0", transform("$${k0}"));
+        Assertions.assertEquals("price: $v0", transform("price: $${k0}"));
+    }
 }

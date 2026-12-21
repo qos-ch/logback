@@ -95,6 +95,12 @@ public class Tokenizer {
             state = TokenizerState.LITERAL_STATE;
 
             break;
+        case CoreConstants.CURLY_RIGHT:
+            // colon right before '}', e.g. the default value in "${x:-a:}"
+            stringBuilder.append(CoreConstants.COLON_CHAR);
+            state = TokenizerState.LITERAL_STATE;
+            handleLiteralState(c, tokenList, stringBuilder);
+            break;
         default:
             stringBuilder.append(CoreConstants.COLON_CHAR).append(c);
             state = TokenizerState.LITERAL_STATE;
@@ -105,6 +111,13 @@ public class Tokenizer {
     private void handleStartState(char c, List<Token> tokenList, StringBuilder stringBuilder) {
         if (c == CoreConstants.CURLY_LEFT) {
             tokenList.add(Token.START_TOKEN);
+        } else if (c == CoreConstants.DOLLAR || c == CoreConstants.CURLY_RIGHT) {
+            // lone '$' followed by '$' or '}', e.g. "$${x}" or the default value in "${x:-a$}".
+            // The second character has a special meaning and must not be swallowed.
+            stringBuilder.append(CoreConstants.DOLLAR);
+            state = TokenizerState.LITERAL_STATE;
+            handleLiteralState(c, tokenList, stringBuilder);
+            return;
         } else {
             stringBuilder.append(CoreConstants.DOLLAR).append(c);
         }
