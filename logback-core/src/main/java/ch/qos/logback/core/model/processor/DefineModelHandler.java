@@ -18,6 +18,7 @@ import ch.qos.logback.core.joran.action.ActionUtil;
 import ch.qos.logback.core.joran.action.ActionUtil.Scope;
 import ch.qos.logback.core.model.DefineModel;
 import ch.qos.logback.core.model.Model;
+import ch.qos.logback.core.model.util.VariableSubstitutionsHelper;
 import ch.qos.logback.core.spi.LifeCycle;
 import ch.qos.logback.core.spi.PropertyDefiner;
 import ch.qos.logback.core.util.OptionHelper;
@@ -119,7 +120,9 @@ public class DefineModelHandler extends ModelHandlerBase {
             // not null
             String propertyValue = definer.getPropertyValue();
             if (propertyValue != null) {
-                addInfo("Setting property " + propertyName + "=" + propertyValue + " in scope " + scope);
+                addInfo("Setting property " + propertyName + "="
+                        + VariableSubstitutionsHelper.blurIfConfidential(propertyName, propertyValue) + " in scope "
+                        + scope);
                 ActionUtil.setProperty(interpretationContext, propertyName, propertyValue, scope);
             }
         }
