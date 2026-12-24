@@ -174,6 +174,7 @@ public class CoreConstants {
     // the max number of times an error should be reported
     public static final int MAX_ERROR_COUNT = 4;
 
+    public static final char COLON = ':';
     public static final char DOT = '.';
     public static final char TAB = '\t';
     public static final char DOLLAR = '$';

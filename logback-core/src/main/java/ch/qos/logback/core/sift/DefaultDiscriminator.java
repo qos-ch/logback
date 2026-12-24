@@ -20,6 +20,11 @@ public class DefaultDiscriminator<E> extends AbstractDiscriminator<E> {
 
     static public final String DEFAULT = "default";
 
+    @Override
+    protected String getDiscriminatorName() {
+        return "DefaultDiscriminator";
+    }
+
     public String getDiscriminatingValue(E e) {
         return DEFAULT;
     }
@@ -28,4 +33,8 @@ public class DefaultDiscriminator<E> extends AbstractDiscriminator<E> {
         return DEFAULT;
     }
 
+    @Override
+    protected String getForbiddenCharacters() {
+        return "";
+    }
 }
