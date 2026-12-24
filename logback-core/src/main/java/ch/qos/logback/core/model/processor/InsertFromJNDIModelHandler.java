@@ -20,6 +20,7 @@ import ch.qos.logback.core.joran.action.ActionUtil.Scope;
 import ch.qos.logback.core.model.InsertFromJNDIModel;
 import ch.qos.logback.core.model.Model;
 import ch.qos.logback.core.model.util.PropertyModelHandlerHelper;
+import ch.qos.logback.core.model.util.VariableSubstitutionsHelper;
 import ch.qos.logback.core.spi.ContextAwarePropertyContainer;
 import ch.qos.logback.core.util.JNDIUtil;
 import ch.qos.logback.core.util.OptionHelper;
@@ -81,7 +82,11 @@ public class InsertFromJNDIModelHandler extends ModelHandlerBase {
             if (OptionHelper.isNullOrEmptyOrAllSpaces(envEntryValue)) {
                 addError("[" + envEntryName + "] has null or empty value");
             } else {
-                addInfo("Setting variable [" + asKey + "] to [" + envEntryValue + "] in [" + scope + "] scope");
+                // the env-entry commonly holds a credential, and status messages are printed to the
+                // console on error, served by ViewStatusMessagesServlet and written under debug="true"
+                String reported = VariableSubstitutionsHelper.blurIfConfidential(asKey, envEntryValue);
+                reported = VariableSubstitutionsHelper.blurIfConfidential(envEntryName, reported);
+                addInfo("Setting variable [" + asKey + "] to [" + reported + "] in [" + scope + "] scope");
                 PropertyModelHandlerHelper.setProperty(capc, asKey, envEntryValue, scope);
             }
         } catch (Exception e) {

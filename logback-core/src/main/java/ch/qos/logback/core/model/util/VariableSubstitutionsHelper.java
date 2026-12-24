@@ -103,6 +103,23 @@ public class VariableSubstitutionsHelper extends ContextAwareBase implements Con
      * @throws IllegalArgumentException when {@code ref} is {@code null}
      */
     public String sanitizeIfConfidential(String ref, String substituted) {
+        return blurIfConfidential(ref, substituted);
+    }
+
+    /**
+     * Return a blurred placeholder for confidential properties, as
+     * {@link #sanitizeIfConfidential(String, String)} does.
+     *
+     * <p>Available to the model handlers which resolve a value outside of {@link #subst(String)}
+     * and report it in a status message.</p>
+     *
+     * @param ref the property name to inspect; must not be {@code null}
+     * @param value the value to return when the property is not confidential
+     * @return a blurred placeholder when the property appears confidential, otherwise {@code value}
+     * @throws IllegalArgumentException when {@code ref} is {@code null}
+     * @since 1.7.0
+     */
+    public static String blurIfConfidential(String ref, String value) {
         if(ref == null) {
             throw new IllegalArgumentException("ref cannot be null");
         }
@@ -112,7 +129,7 @@ public class VariableSubstitutionsHelper extends ContextAwareBase implements Con
         if(lowerCaseRef.contains(PASSWORD) || lowerCaseRef.contains(SECRET) || lowerCaseRef.contains(CONFIDENTIAL)) {
             return BLURRED_STR;
         } else
-            return substituted;
+            return value;
     }
 
     /**

@@ -53,6 +53,7 @@ public class DefinePropertyActionTest {
     private static final String NONAME_XML = "noname.xml";
     private static final String NOCLASS_XML = "noclass.xml";
     private static final String BADCLASS_XML = "badclass.xml";
+    private static final String CONFIDENTIAL_XML = "confidential.xml";
 
     SimpleConfigurator simpleConfigurator;
     Context context = new ContextBase();
@@ -122,6 +123,15 @@ public class DefinePropertyActionTest {
         assertNull(inContextFoo);
         // check context errors
         checker.assertContainsMatch(Status.ERROR, "Could not create an PropertyDefiner of type");
+    }
+
+    @Test
+    public void confidentialValueIsNotReported() throws JoranException {
+        simpleConfigurator.doConfigure(DEFINE_INPUT_DIR + CONFIDENTIAL_XML);
+        ModelInterpretationContext mic = simpleConfigurator.getModelInterpretationContext();
+        assertEquals("s3cr3t", mic.getProperty("dbPassword"));
+        checker.assertNoMatch(".*s3cr3t.*");
+        checker.assertContainsMatch(Status.INFO, "Setting property dbPassword=\\*\\*\\*\\*\\*\\*");
     }
 
     @Disabled // on certain hosts this test takes 5 seconds to complete

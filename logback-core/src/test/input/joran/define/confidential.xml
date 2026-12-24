@@ -1,0 +1,5 @@
+<top>
+	<define name="dbPassword" class="ch.qos.logback.core.joran.action.AsLowerCasePropertyDefiner">
+		<value>s3cr3t</value>
+	</define>
+</top>
