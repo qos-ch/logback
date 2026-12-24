@@ -323,6 +323,30 @@ public abstract class SMTPAppenderBase<E> extends AppenderBase<E> {
     }
 
     /**
+     * Return the part of the subject preceding its first carriage return or line feed.
+     * <p>
+     * A header field cannot carry either character (RFC 5322 section 2.2). A line feed
+     * causes an SMTP error (LOGBACK-865) and a carriage return is passed on verbatim by
+     * jakarta.mail, which lets the remainder of the subject be read as a further header.
+     * </p>
+     *
+     * @param subjectStr the subject computed by the subject layout, may be null
+     * @return the subject up to its first carriage return or line feed, or null
+     */
+    static String truncateAtFirstNewLine(String subjectStr) {
+        if (subjectStr == null) {
+            return null;
+        }
+        for (int i = 0; i < subjectStr.length(); i++) {
+            char c = subjectStr.charAt(i);
+            if (c == '\r' || c == '\n') {
+                return subjectStr.substring(0, i);
+            }
+        }
+        return subjectStr;
+    }
+
+    /**
      * Send the contents of the cyclic buffer as an e-mail message.
      */
     @SuppressWarnings("null")
@@ -355,15 +379,7 @@ public abstract class SMTPAppenderBase<E> extends AppenderBase<E> {
 
             String subjectStr = "Undefined subject";
             if (subjectLayout != null) {
-                subjectStr = subjectLayout.doLayout(lastEventObject);
-
-                // The subject must not contain new-line characters, which cause
-                // an SMTP error (LOGBACK-865). Truncate the string at the first
-                // new-line character.
-                int newLinePos = (subjectStr != null) ? subjectStr.indexOf('\n') : -1;
-                if (newLinePos > -1) {
-                    subjectStr = subjectStr.substring(0, newLinePos);
-                }
+                subjectStr = truncateAtFirstNewLine(subjectLayout.doLayout(lastEventObject));
             }
 
             MimeMessage mimeMsg = new MimeMessage(session);
