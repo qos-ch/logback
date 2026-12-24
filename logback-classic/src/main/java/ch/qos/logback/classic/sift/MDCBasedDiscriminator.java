@@ -15,8 +15,6 @@ package ch.qos.logback.classic.sift;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.sift.AbstractDiscriminator;
-import ch.qos.logback.core.util.BatchedFixedIntervalInvocationGate;
-import ch.qos.logback.core.util.Duration;
 import ch.qos.logback.core.util.OptionHelper;
 
 import java.util.Map;
@@ -45,23 +43,21 @@ import java.util.Map;
  */
 public class MDCBasedDiscriminator extends AbstractDiscriminator<ILoggingEvent> {
 
-    static final String FORBIDDEN_CHARACTERS = "/\\${}[]()|?*+%@,";
     private static final int MAX_MDC_VALUE = 64;
-
-    private static final char DOT = '.';
-
-    static final String EMPTY_VALUE_WARNING = "MDC value [%s] is empty, using default value [%s] instead";
-    static final String REJECTED_VALUE_WARNING = "MDC value [%s] contains forbidden characters, using default value [%s] instead";
-    static final String REJECTED_VALUE_LENGTH_WARNING = "MDC value of length %s is longer than the maximum allowed length of " + MAX_MDC_VALUE + " characters, using default value [%s] instead";
-
+    static final String REJECTED_VALUE_LENGTH_WARNING = "%s value of length %s is longer than the maximum allowed length of " + MAX_MDC_VALUE + " characters, using default value [%s] instead";
 
     private String key;
-    private String defaultValue;
-    /**
-     * Limits how often rejected-value warnings are emitted on the hot path.
-     */
-    private final BatchedFixedIntervalInvocationGate invocationGate =
-            new BatchedFixedIntervalInvocationGate(4, Duration.buildByMinutes(10));
+    public String getKey() {
+        return key;
+    }
+    public void setKey(String key) {
+        this.key = key;
+    }
+
+    @Override
+    protected String getDiscriminatorName() {
+        return "MDC";
+    }
 
     @Override
     public void start() {
@@ -75,7 +71,7 @@ public class MDCBasedDiscriminator extends AbstractDiscriminator<ILoggingEvent> 
             addError("The \"DefaultValue\" property must be set");
         }
         if (errors == 0) {
-            started = true;
+            super.start();
         }
     }
 
@@ -99,90 +95,22 @@ public class MDCBasedDiscriminator extends AbstractDiscriminator<ILoggingEvent> 
         if (mdcValue == null) {
             return defaultValue;
         } else {
-            String sanitized = sanitizePathCharacters(mdcValue, event.getTimeStamp());
+            String sanitized = sanitizeValue(mdcValue, event.getTimeStamp());
             return sanitized == null ? defaultValue : sanitized;
         }
     }
 
-
-    /**
-     * Returns the value unchanged if it is safe as a file-name segment, and
-     * {@code null} otherwise.
-     * <p>
-     * A value is rejected if it contains any of the characters {@code /},
-     * {@code \}, {@code $}, <code>{</code> or <code>}</code>, or the sequence
-     * {@code ..}. A (rate limited) warning is emitted for each rejected value.
-     * </p>
-     * <p>
-     * Performs a single scan and no allocation.
-     * </p>
-     */
-    String sanitizePathCharacters(String value, long timestamp) {
-        if (value == null) {
-            return null;
-        }
+    @Override
+    protected boolean secondaryValidation(String value, long timestamp) {
         final int len = value.length();
-        if(len == 0) {
-            if (!invocationGate.isTooSoon(timestamp)) {
-                addWarn(String.format(EMPTY_VALUE_WARNING, value, defaultValue));
-            }
-            return null;
-        }
-
         if  (len > MAX_MDC_VALUE) {
             if (!invocationGate.isTooSoon(timestamp)) {
-                addWarn(String.format(REJECTED_VALUE_LENGTH_WARNING, len, defaultValue));
+                addWarn(String.format(REJECTED_VALUE_LENGTH_WARNING, getDiscriminatorName(), len, defaultValue));
             }
-            return null;
+            return false;
         }
-
-        char previous = 0;
-        for (int i = 0; i < len; i++) {
-            char c = value.charAt(i);
-            if (isForbiddenCharacter(c) || (c == DOT && previous == DOT)) {
-                if (!invocationGate.isTooSoon(timestamp)) {
-                    addWarn(String.format(REJECTED_VALUE_WARNING, value, defaultValue));
-                }
-                return null;
-            }
-            previous = c;
-        }
-        return value;
-    }
-
-    private static boolean isForbiddenCharacter(char c) {
-        return FORBIDDEN_CHARACTERS.indexOf(c) != -1;
+        return true;
     }
 
 
-    public String getKey() {
-        return key;
-    }
-
-    public void setKey(String key) {
-        this.key = key;
-    }
-
-    /**
-     * @return
-     * @see #setDefaultValue(String)
-     */
-    public String getDefaultValue() {
-        return defaultValue;
-    }
-
-    /**
-     * The default MDC value in case the MDC is not set for {@link #setKey(String)
-     * mdcKey}.
-     * <p/>
-     * <p>
-     * For example, if {@link #setKey(String) Key} is set to the value "someKey",
-     * and the MDC is not set for "someKey", then this appender will use the default
-     * value, which you can set with the help of this method.
-     *
-     * @param defaultValue
-     */
-    public void setDefaultValue(String defaultValue) {
-        this.defaultValue = defaultValue;
-    }
 }

@@ -13,6 +13,7 @@
  */
 package ch.qos.logback.core.util;
 
+import static ch.qos.logback.core.CoreConstants.COLON;
 import static ch.qos.logback.core.CoreConstants.JNDI_JAVA_NAMESPACE;
 
 import java.util.Hashtable;
@@ -33,6 +34,7 @@ import javax.naming.NamingException;
 public class JNDIUtil {
 
     static final String RESTRICTION_MSG = "JNDI name must start with " + JNDI_JAVA_NAMESPACE + " but was ";
+    static final String CHAINING_RESTRICTION_MSG = "JNDI context chaining not allowed. JNDI name must not contain the ':' character after " + JNDI_JAVA_NAMESPACE + " but was ";
 
     public static Context getInitialContext() throws NamingException {
         return new InitialContext();
@@ -60,6 +62,12 @@ public class JNDIUtil {
     public static void jndiNameSecurityCheck(String name) throws NamingException {
         if (!name.startsWith(JNDI_JAVA_NAMESPACE)) {
             throw new NamingException(RESTRICTION_MSG + name);
+        }
+
+        int jndiJavaNamespaceLength = JNDI_JAVA_NAMESPACE.length();
+
+        if(name.indexOf(COLON, jndiJavaNamespaceLength) != -1) {
+            throw new NamingException(CHAINING_RESTRICTION_MSG + name);
         }
     }
 

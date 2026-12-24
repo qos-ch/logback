@@ -147,7 +147,7 @@ public class MDCBasedDiscriminatorTest {
 
     /**
      * MDC values containing any of the characters in
-     * {@link MDCBasedDiscriminator#FORBIDDEN_CHARACTERS}, at any position, or the
+     * {@link MDCBasedDiscriminator#DEFAULT_FORBIDDEN_CHARACTERS}, at any position, or the
      * sequence '..' are rejected and the default value is returned instead.
      */
     @Test
@@ -159,7 +159,7 @@ public class MDCBasedDiscriminatorTest {
             assertEquals(DEFAULT_VAL, discriminatingValueAt(1_000L), forbidden);
         }
 
-        for (char c : MDCBasedDiscriminator.FORBIDDEN_CHARACTERS.toCharArray()) {
+        for (char c : MDCBasedDiscriminator.DEFAULT_FORBIDDEN_CHARACTERS.toCharArray()) {
             for (String forbidden : new String[] { c + "a", "a" + c + "b", "a" + c }) {
                 logbackMDCAdapter.put(key, forbidden);
                 assertEquals(DEFAULT_VAL, discriminatingValueAt(1_000L), forbidden);
@@ -194,11 +194,11 @@ public class MDCBasedDiscriminatorTest {
 
     @Test
     public void sanitizePathCharactersReturnsNullOnForbiddenCharacters() {
-        assertNull(discriminator.sanitizePathCharacters("..", 1_000L));
-        assertNull(discriminator.sanitizePathCharacters("${file.separator}", 1_000L));
-        assertNull(discriminator.sanitizePathCharacters("a/b", 1_000L));
-        assertNull(discriminator.sanitizePathCharacters("a\\b", 1_000L));
-        assertEquals("a.b", discriminator.sanitizePathCharacters("a.b", 1_000L));
+        assertNull(discriminator.sanitizeValue("..", 1_000L));
+        assertNull(discriminator.sanitizeValue("${file.separator}", 1_000L));
+        assertNull(discriminator.sanitizeValue("a/b", 1_000L));
+        assertNull(discriminator.sanitizeValue("a\\b", 1_000L));
+        assertEquals("a.b", discriminator.sanitizeValue("a.b", 1_000L));
     }
 
     @Test

@@ -32,7 +32,15 @@ import ch.qos.logback.core.sift.AbstractDiscriminator;
 public class JNDIBasedContextDiscriminator extends AbstractDiscriminator<ILoggingEvent> {
 
     private static final String KEY = "contextName";
-    private String defaultValue;
+
+    public JNDIBasedContextDiscriminator() {
+        defaultValue = DEFAULT_DEFAULT_VALUE;
+    }
+
+    @Override
+    protected String getDiscriminatorName() {
+        return "ContextName (from JNDI)";
+    }
 
     /**
      * Return the name of the current context name as found in the logging event.
@@ -49,32 +57,20 @@ public class JNDIBasedContextDiscriminator extends AbstractDiscriminator<ILoggin
             return defaultValue;
         }
 
-        return lc.getName();
+        String contextName = lc.getName();
+
+        String sanitized = sanitizeValue(contextName, event.getTimeStamp());
+        if (sanitized == null) {
+            return defaultValue;
+        }
+        return sanitized;
     }
 
     public String getKey() {
         return KEY;
     }
-
     public void setKey(String key) {
         throw new UnsupportedOperationException("Key cannot be set. Using fixed key " + KEY);
     }
 
-    /**
-     * @see #setDefaultValue(String)
-     * @return
-     */
-    public String getDefaultValue() {
-        return defaultValue;
-    }
-
-    /**
-     * The default context name in case the context name is not set for the current
-     * logging event.
-     * 
-     * @param defaultValue
-     */
-    public void setDefaultValue(String defaultValue) {
-        this.defaultValue = defaultValue;
-    }
 }
