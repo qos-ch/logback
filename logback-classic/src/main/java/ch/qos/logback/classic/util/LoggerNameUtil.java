@@ -23,6 +23,35 @@ import java.util.List;
  */
 public class LoggerNameUtil {
 
+    /**
+     * Maximum length of a logger name accepted from a foreign source, that is from an event
+     * received over a socket or decoded from a stream rather than created by this JVM.
+     *
+     * <p>
+     * {@link ch.qos.logback.classic.LoggerContext#getLogger(String)} creates a logger for every
+     * element of a name and keeps all of them for the lifetime of the context, so the memory a
+     * name costs grows with the square of its length. Logger names are class names in practice
+     * and stay well below this limit.
+     * </p>
+     *
+     * @since 1.7.0
+     */
+    public static final int MAX_FOREIGN_LOGGER_NAME_LENGTH = 512;
+
+    /**
+     * Returns true if the given name may be passed to
+     * {@link ch.qos.logback.classic.LoggerContext#getLogger(String)} on behalf of a foreign
+     * event. A null name and a name longer than {@link #MAX_FOREIGN_LOGGER_NAME_LENGTH} are
+     * refused.
+     *
+     * @param name the logger name carried by the event
+     * @return true if the name is acceptable
+     * @since 1.7.0
+     */
+    public static boolean isAcceptableForeignLoggerName(String name) {
+        return name != null && name.length() <= MAX_FOREIGN_LOGGER_NAME_LENGTH;
+    }
+
     public static int getFirstSeparatorIndexOf(String name) {
         return getSeparatorIndexOf(name, 0);
     }
