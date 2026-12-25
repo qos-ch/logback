@@ -98,9 +98,29 @@ public class HardenedObjectInputStream extends ObjectInputStream {
 
 
     private void initObjectFilter() {
-        this.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+        ObjectInputFilter limitsFilter = ObjectInputFilter.Config.createFilter(
                 "maxarray=" + ARRAY_LIMIT + ";maxdepth=" + DEPTH_LIMIT + ";"
-        ));
+        );
+        // At this point the stream holds the JVM-wide filter, if any (e.g. set via jdk.serialFilter).
+        // Setting a stream filter replaces it, so combine the two to keep it in force.
+        ObjectInputFilter jvmWideFilter = this.getObjectInputFilter();
+        this.setObjectInputFilter(combineFilters(limitsFilter, jvmWideFilter));
+    }
+
+    /**
+     * Returns a filter that rejects whatever the limits filter rejects and otherwise defers to the
+     * JVM-wide filter. Java 17's ObjectInputFilter.merge does the same but is not available in Java 11.
+     */
+    static ObjectInputFilter combineFilters(ObjectInputFilter limitsFilter, ObjectInputFilter jvmWideFilter) {
+        if (jvmWideFilter == null) {
+            return limitsFilter;
+        }
+        return filterInfo -> {
+            if (limitsFilter.checkInput(filterInfo) == ObjectInputFilter.Status.REJECTED) {
+                return ObjectInputFilter.Status.REJECTED;
+            }
+            return jvmWideFilter.checkInput(filterInfo);
+        };
     }
 
     @Override
