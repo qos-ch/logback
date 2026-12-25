@@ -21,6 +21,7 @@ import ch.qos.logback.core.spi.ScanException;
 import ch.qos.logback.core.util.OptionHelper;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -107,7 +108,7 @@ public class VariableSubstitutionsHelper extends ContextAwareBase implements Con
             throw new IllegalArgumentException("ref cannot be null");
         }
 
-        String lowerCaseRef = ref.toLowerCase();
+        String lowerCaseRef = ref.toLowerCase(Locale.ROOT);
 
         if(lowerCaseRef.contains(PASSWORD) || lowerCaseRef.contains(SECRET) || lowerCaseRef.contains(CONFIDENTIAL)) {
             return BLURRED_STR;
