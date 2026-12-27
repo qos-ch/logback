@@ -60,7 +60,7 @@ public abstract class AbstractDiscriminator<E> extends ContextAwareBase implemen
      */
     public void setDefaultValue(String defaultValue) { this.defaultValue = defaultValue; }
 
-    static public final String DEFAULT_FORBIDDEN_CHARACTERS = "/\\${}[]()|?*+%@,";
+    static public final String DEFAULT_FORBIDDEN_CHARACTERS = "/\\:${}[]()|?*+%@,";
     static final String EMPTY_VALUE_WARNING = "%s value [%s] is empty, using default value [%s] instead";
     static protected final String REJECTED_VALUE_WARNING = "%s value [%s] contains forbidden characters, using default value [%s] instead";
 
@@ -98,8 +98,9 @@ public abstract class AbstractDiscriminator<E> extends ContextAwareBase implemen
      * {@code null} otherwise.
      * <p>
      * A value is rejected if it is empty, if it fails
-     * {@link #secondaryValidation(String, long) secondary validation}, if it contains
-     * any of the characters returned by {@link #getForbiddenCharacters()}, by default
+     * {@link #secondaryValidation(String, long) secondary validation}, if it contains a
+     * control character, if it contains any of the characters returned by
+     * {@link #getForbiddenCharacters()}, by default
      * {@link #DEFAULT_FORBIDDEN_CHARACTERS}, or if it contains a character pair banned
      * by {@link #twoCharacterBan(char, char)}, by default the sequence {@code ..}.
      * </p>
@@ -136,7 +137,7 @@ public abstract class AbstractDiscriminator<E> extends ContextAwareBase implemen
         final String forbiddenCharacters = getForbiddenCharacters();
         for (int i = 0; i < len; i++) {
             char c = value.charAt(i);
-            if (isForbiddenCharacter(c, forbiddenCharacters) || (twoCharacterBan(c, previous))) {
+            if (isControlCharacter(c) || isForbiddenCharacter(c, forbiddenCharacters) || (twoCharacterBan(c, previous))) {
                 if (!invocationGate.isTooSoon(timestamp)) {
                     addWarn(String.format(REJECTED_VALUE_WARNING, getDiscriminatorName(), value, defaultValue));
                 }
@@ -180,6 +181,14 @@ public abstract class AbstractDiscriminator<E> extends ContextAwareBase implemen
 
     private static boolean isForbiddenCharacter(char c, final String forbiddenCharacters) {
         return forbiddenCharacters.indexOf(c) != -1;
+    }
+
+    /**
+     * Control characters are rejected whatever {@link #getForbiddenCharacters()} returns,
+     * since no file name can carry one.
+     */
+    private static boolean isControlCharacter(char c) {
+        return c < 0x20 || c == 0x7F;
     }
 
 }
