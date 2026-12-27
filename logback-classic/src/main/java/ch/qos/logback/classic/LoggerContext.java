@@ -158,8 +158,11 @@ public class LoggerContext extends ContextBase implements ILoggerFactory, LifeCy
             // move i left of the last point
             i = h + 1;
             synchronized (logger) {
-                childLogger = logger.getChildByName(childName);
-                if (childLogger == null) {
+                // The cache holds every logger by its full name, which also determines its parent.
+                // Scanning the parent's children instead is O(n) per creation in large packages.
+                childLogger = loggerCache.get(childName);
+                // the root logger is cached under "ROOT" but is never a child
+                if (childLogger == null || childLogger == root) {
                     childLogger = logger.createChildByName(childName);
                     loggerCache.put(childName, childLogger);
                     incSize();
