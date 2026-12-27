@@ -15,10 +15,10 @@ package ch.qos.logback.classic;
 
 import java.io.ObjectStreamException;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.slf4j.LoggerFactory;
 import org.slf4j.Marker;
@@ -66,6 +66,7 @@ public final class Logger
 
     /**
      * The children of this logger. A logger may have zero or more children.
+     * All access must be guarded by this logger's monitor.
      */
     transient private List<Logger> childrenList;
 
@@ -127,24 +128,6 @@ public final class Logger
     private boolean isRootLogger() {
         // only the root logger has a null parent
         return parent == null;
-    }
-
-    Logger getChildByName(final String childName) {
-        if (childrenList == null) {
-            return null;
-        } else {
-            int len = this.childrenList.size();
-            for (int i = 0; i < len; i++) {
-                final Logger childLogger_i = (Logger) childrenList.get(i);
-                final String childName_i = childLogger_i.getName();
-
-                if (childName.equals(childName_i)) {
-                    return childLogger_i;
-                }
-            }
-            // no child found
-            return null;
-        }
     }
 
     public synchronized void setLevel(Level newLevel) {
@@ -307,7 +290,7 @@ public final class Logger
         }
 
         if (childrenList == null) {
-            childrenList = new CopyOnWriteArrayList<Logger>();
+            childrenList = new ArrayList<Logger>();
         }
         Logger childLogger;
         if (this.isRootLogger()) {
@@ -333,10 +316,16 @@ public final class Logger
         detachAndStopAllAppenders();
         localLevelReset();
         additive = true;
-        if (childrenList == null) {
-            return;
+        // Iterate over a snapshot: children may be added concurrently (LOGBACK-397), and
+        // the lock must not be held while appenders of descendants are being stopped.
+        final List<Logger> childrenSnapshot;
+        synchronized (this) {
+            if (childrenList == null) {
+                return;
+            }
+            childrenSnapshot = new ArrayList<Logger>(childrenList);
         }
-        for (Logger childLogger : childrenList) {
+        for (Logger childLogger : childrenSnapshot) {
             childLogger.recursiveReset();
         }
     }
@@ -354,7 +343,7 @@ public final class Logger
         }
 
         if (childrenList == null) {
-            childrenList = new CopyOnWriteArrayList<Logger>();
+            childrenList = new ArrayList<Logger>();
         }
         Logger childLogger;
         childLogger = new Logger(childName, this, this.loggerContext);
