@@ -59,8 +59,7 @@ public class ConfigurableSSLSocketFactory extends SocketFactory {
     public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort)
             throws IOException {
         SSLSocket socket = (SSLSocket) delegate.createSocket(address, port, localAddress, localPort);
-        parameters.configure(new SSLConfigurableSocket(socket));
-        return socket;
+        return configureSocket(socket);
     }
 
     /**
@@ -69,8 +68,7 @@ public class ConfigurableSSLSocketFactory extends SocketFactory {
     @Override
     public Socket createSocket(InetAddress host, int port) throws IOException {
         SSLSocket socket = (SSLSocket) delegate.createSocket(host, port);
-        parameters.configure(new SSLConfigurableSocket(socket));
-        return socket;
+        return configureSocket(socket);
     }
 
     /**
@@ -80,8 +78,7 @@ public class ConfigurableSSLSocketFactory extends SocketFactory {
     public Socket createSocket(String host, int port, InetAddress localHost, int localPort)
             throws IOException, UnknownHostException {
         SSLSocket socket = (SSLSocket) delegate.createSocket(host, port, localHost, localPort);
-        parameters.configure(new SSLConfigurableSocket(socket));
-        return socket;
+        return configureSocket(socket);
     }
 
     /**
@@ -90,7 +87,19 @@ public class ConfigurableSSLSocketFactory extends SocketFactory {
     @Override
     public Socket createSocket(String host, int port) throws IOException, UnknownHostException {
         SSLSocket socket = (SSLSocket) delegate.createSocket(host, port);
-        parameters.configure(new SSLConfigurableSocket(socket));
+        return configureSocket(socket);
+    }
+
+    private Socket configureSocket(SSLSocket socket) {
+        try {
+            parameters.configure(new SSLConfigurableSocket(socket));
+        } catch (RuntimeException e) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+            throw e;
+        }
         return socket;
     }
 
