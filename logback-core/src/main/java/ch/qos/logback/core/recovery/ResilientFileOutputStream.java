@@ -22,6 +22,10 @@ public class ResilientFileOutputStream extends ResilientOutputStreamBase {
     private FileOutputStream fos;
 
     public ResilientFileOutputStream(File file, boolean append, long bufferSize) throws FileNotFoundException {
+        // validate before opening the file, which would truncate it when append is false
+        if (bufferSize <= 0 || bufferSize > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid buffer size: " + bufferSize);
+        }
         this.file = file;
         fos = new FileOutputStream(file, append);
         this.os = new BufferedOutputStream(fos, (int) bufferSize);
