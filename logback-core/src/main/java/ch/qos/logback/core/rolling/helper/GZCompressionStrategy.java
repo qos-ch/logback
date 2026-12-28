@@ -20,6 +20,8 @@ import ch.qos.logback.core.status.WarnStatus;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.zip.GZIPOutputStream;
 
 import static ch.qos.logback.core.rolling.helper.CompressionMode.GZ_SUFFIX;
@@ -53,7 +55,8 @@ public class GZCompressionStrategy extends CompressionStrategyBase {
         createMissingTargetDirsIfNecessary(gzedFile);
         boolean compressionSucceeded = false;
         try (FileInputStream fis = new FileInputStream(originalFileName);
-             GZIPOutputStream gzos = new GZIPOutputStream(new FileOutputStream(compressedFileName), BUFFER_SIZE)) {
+             FileOutputStream fos = new FileOutputStream(compressedFileName);
+             GZIPOutputStream gzos = newGZIPOutputStream(fos)) {
 
             byte[] inbuf = new byte[BUFFER_SIZE];
             int n;
@@ -78,6 +81,10 @@ public class GZCompressionStrategy extends CompressionStrategyBase {
             addStatus(new WarnStatus("Compression of [" + originalFileName + "] failed. Original file left intact.", this));
         }
 
+    }
+
+    GZIPOutputStream newGZIPOutputStream(OutputStream out) throws IOException {
+        return new GZIPOutputStream(out, BUFFER_SIZE);
     }
 
 }
