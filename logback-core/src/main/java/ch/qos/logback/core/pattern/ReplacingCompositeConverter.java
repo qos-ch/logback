@@ -15,6 +15,7 @@ package ch.qos.logback.core.pattern;
 
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 public class ReplacingCompositeConverter<E> extends CompositeConverter<E> {
 
@@ -37,7 +38,13 @@ public class ReplacingCompositeConverter<E> extends CompositeConverter<E> {
             return;
         }
         regex = optionList.get(0);
-        pattern = Pattern.compile(regex);
+        try {
+            pattern = Pattern.compile(regex);
+        } catch (PatternSyntaxException e) {
+            // a mistyped expression must not take the whole configuration with it
+            addError("could not compile the regular expression [" + regex + "]", e);
+            return;
+        }
         replacement = optionList.get(1);
         super.start();
     }
