@@ -100,7 +100,8 @@ public class PropertyModelHandlerHelper extends ContextAwareBase {
             } else {
                 try (InputStream istream = resourceURL.openStream();) {
                     PropertyModelHandlerHelper.loadAndSetProperties(capc, istream, scope);
-                } catch (IOException e) {
+                } catch (IOException | IllegalArgumentException e) { // IllegalArgumentException is thrown when the
+                    // properties are badly malformed, such as a broken unicode escape. Same as the file attribute above.
                     addError("Could not read resource file [" + resource + "].", e);
                 }
             }
