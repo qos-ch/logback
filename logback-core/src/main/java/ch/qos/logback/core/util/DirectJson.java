@@ -44,6 +44,10 @@ public final class DirectJson {
             '\\',
             '\\',
     };
+    private static final byte[] QUOTE_ESCAPE = new byte[] {
+            '\\',
+            '"',
+    };
     private static final byte[] LINEBREAK = new byte[] {
             '\\',
             'r',
@@ -115,6 +119,9 @@ public final class DirectJson {
         for(int i = 0; i < str.length(); i++ ){
             var chr = str.codePointAt(i);
             switch (chr) {
+                case '"':
+                    buffer.put(QUOTE_ESCAPE);
+                    break;
                 case '\\':
                     buffer.put(ESCAPE);
                     break;
