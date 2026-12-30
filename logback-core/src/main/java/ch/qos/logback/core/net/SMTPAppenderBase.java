@@ -171,6 +171,7 @@ public abstract class SMTPAppenderBase<E> extends AppenderBase<E> {
 
         if (isSTARTTLS() && isSSL()) {
             addError("Both SSL and StartTLS cannot be enabled simultaneously");
+            return null;
         } else {
             if (isSTARTTLS()) {
                 // see also http://jira.qos.ch/browse/LOGBACK-193

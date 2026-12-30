@@ -27,8 +27,11 @@ import ch.qos.logback.classic.spi.LoggingEvent;
 import ch.qos.logback.core.Layout;
 import ch.qos.logback.core.helpers.CyclicBuffer;
 import ch.qos.logback.core.spi.CyclicBufferTracker;
+import ch.qos.logback.core.status.Status;
+import ch.qos.logback.core.status.StatusUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class DilutedSMTPAppenderTest {
@@ -43,14 +46,7 @@ public class DilutedSMTPAppenderTest {
     public void setUp() throws Exception {
 
         lc.setMDCAdapter(logbackMDCAdapter);
-        appender = new SMTPAppender();
-        appender.setContext(lc);
-        appender.setName("smtp");
-        appender.setFrom("user@host.dom");
-        appender.setLayout(buildLayout(lc));
-        appender.setSMTPHost("mail2.qos.ch");
-        appender.setSubject("logging report");
-        appender.addTo("sebastien.nospam@qos.ch");
+        appender = buildAppender();
         appender.start();
         cbTracker = appender.getCyclicBufferTracker();
         cb = cbTracker.getOrCreate("", 0);
@@ -109,6 +105,41 @@ public class DilutedSMTPAppenderTest {
         appender.setLayout(null);
         appender.checkEntryConditions();
         assertEquals(1, appender.getContext().getStatusManager().getCount());
+    }
+
+    // With both flags set, neither was applied to the session, so the appender started and sent
+    // AUTH LOGIN and the mail over a cleartext connection.
+    @Test
+    public void startTLSAndSSLTogetherPreventStart() {
+        SMTPAppender conflicting = buildAppender();
+        conflicting.setSTARTTLS(true);
+        conflicting.setSSL(true);
+        conflicting.start();
+
+        assertFalse(conflicting.isStarted());
+        StatusUtil statusUtil = new StatusUtil(lc);
+        assertTrue(statusUtil.containsMatch(Status.ERROR, "Both SSL and StartTLS cannot be enabled simultaneously"));
+    }
+
+    @Test
+    public void startTLSAloneStarts() {
+        SMTPAppender startTLSOnly = buildAppender();
+        startTLSOnly.setSTARTTLS(true);
+        startTLSOnly.start();
+
+        assertTrue(startTLSOnly.isStarted());
+    }
+
+    private SMTPAppender buildAppender() {
+        SMTPAppender smtpAppender = new SMTPAppender();
+        smtpAppender.setContext(lc);
+        smtpAppender.setName("smtp");
+        smtpAppender.setFrom("user@host.dom");
+        smtpAppender.setLayout(buildLayout(lc));
+        smtpAppender.setSMTPHost("mail2.qos.ch");
+        smtpAppender.setSubject("logging report");
+        smtpAppender.addTo("sebastien.nospam@qos.ch");
+        return smtpAppender;
     }
 
 }
