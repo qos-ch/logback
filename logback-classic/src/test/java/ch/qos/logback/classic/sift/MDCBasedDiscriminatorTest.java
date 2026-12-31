@@ -167,6 +167,30 @@ public class MDCBasedDiscriminatorTest {
         }
     }
 
+    /**
+     * A colon is a path character on Windows: an MDC value such as 'a:b' makes the nested
+     * FileAppender write into the 'b' alternate data stream of a file named 'a'.
+     */
+    @Test
+    public void colonYieldsDefaultValue() {
+        for (String forbidden : new String[] { "a:b", ":" + value, value + ":", "C:" }) {
+            logbackMDCAdapter.put(key, forbidden);
+            assertEquals(DEFAULT_VAL, discriminatingValueAt(1_000L), forbidden);
+        }
+    }
+
+    /**
+     * No file name can carry a control character. A NUL makes java.io reject the whole
+     * path, so the nested appender never opens its file.
+     */
+    @Test
+    public void controlCharactersYieldDefaultValue() {
+        for (String forbidden : new String[] { "a\u0000b", "a\nb", "a\rb", "a\tb", "a\u001Fb", "a\u007Fb" }) {
+            logbackMDCAdapter.put(key, forbidden);
+            assertEquals(DEFAULT_VAL, discriminatingValueAt(1_000L), "control character");
+        }
+    }
+
     @Test
     public void emptyValueYieldsDefaultValue() {
         StatusChecker statusChecker = new StatusChecker(loggerContext);
